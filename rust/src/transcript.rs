@@ -52,7 +52,7 @@ pub fn merge_speakers(segments: &[Segment], turns: &[Turn]) -> Vec<Utterance> {
         if seg.text.trim().is_empty() {
             continue;
         }
-        if seg.words.is_empty() {
+        if seg.words.is_empty() || find_split(seg, turns).is_none() {
             let spk = dominant_speaker(seg.start, seg.end, turns);
             utterances.push(Utterance {
                 start: seg.start,
@@ -78,11 +78,6 @@ pub fn merge_speakers(segments: &[Segment], turns: &[Turn]) -> Vec<Utterance> {
                 utterances.push(u);
             }
             if let Some(u) = utterance_from_words(right, &right_words) {
-                utterances.push(u);
-            }
-        } else {
-            let spk = dominant_speaker(seg.start, seg.end, turns);
-            if let Some(u) = utterance_from_words(spk, &seg.words) {
                 utterances.push(u);
             }
         }

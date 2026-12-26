@@ -9,5 +9,9 @@ set CMAKE_GENERATOR=Ninja
 set VSINSTALLDIR=
 set CMAKE_GENERATOR_INSTANCE=
 set CMAKE_BUILD_PARALLEL_LEVEL=8
-cd /d E:\Work\tranScripX\rust
-cargo build --release --features cuda
+cd /d "%~dp0"
+if "%1"=="test" (
+  cargo test --release --features cuda --locked
+) else (
+  cargo build --release --features cuda --locked
+)

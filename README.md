@@ -5,26 +5,45 @@ Team: Muhammed Jasil · City: Kerala
 
 tranScripX turns a real-world discussion into a speaker-labelled transcript and readable notes — **100% offline**, on your own laptop. No cloud, no API keys, no audio leaving the machine.
 
-## Quick start (this machine)
+## Windows desktop
 
-The Rust binary is already built with CUDA and the models are downloaded. The app is running at **http://127.0.0.1:8765** — open it in your browser, tick the consent box and record (or upload an audio file).
+Double-click **tranScripX.cmd** here. The Tauri app starts its own Rust service on a free loopback port. Keep the project together. This workspace build does not include a standalone installer. A previously running browser server can still use the older code.
 
-To start it again later:
+1. Confirm consent and record or import a file. Full review and Latin Manglish are the defaults. Open the settings next to the title to change the script, speaker count or mode. Fast uses Whisper only.
+2. Wait for processing to finish before closing the app. Use a timestamp to replay audio. Compare the source, alternatives and Whisper original before editing.
+3. Saved edits update the local transcript and Markdown export. Restore original removes that line's edit. Notes reflect the first pass. Ask and translate use saved edits and require local Ollama. Check generated claims against playback.
+4. Recordings and transcripts are stored in `data/` by default. Deleting a conversation leaves separately exported files and the original import in place.
+
+The bilingual worker runs Gama, IndicConformer, Parakeet and Zipformer on the CPU. Full review can take longer than the recording. See [model provenance, limitations and tests](review/README.md). Accuracy on natural conversations still needs checked references.
+
+### Rebuild on this Windows laptop
+
+Use this machine's existing VS 2022 Build Tools, CUDA 13.4, libclang, Rust, WebView2, Python, uv, curl and ffmpeg. Provision Whisper and speaker models as documented below. Install the optional local Ollama model for notes, questions and translation.
+
+```powershell
+uv venv .review-venv --python 3.13
+uv pip install --python .review-venv\Scripts\python.exe -r review\requirements.txt
+.\.review-venv\Scripts\python.exe review\provision.py
+.\scripts\build-desktop.ps1
+.\tranScripX.cmd
+```
+
+### Browser and CLI
 
 ```powershell
 cd E:\Work\tranScripX
-.\scripts\run-rust.ps1
+.\.build\backend\release\transcripx.exe serve --port 8766
 ```
 
 CLI transcription:
 
 ```powershell
-.\rust\target\release\transcripx.exe transcribe meeting.wav --language ml --out notes.md
+.\.build\backend\release\transcripx.exe transcribe meeting.wav --language ml --out notes.md --session-json data\private-session.json
 ```
 
 ## The problem
 
-Talks, meetups and late-night discussions happen around us every day, and almost none of it is recorded. Off-the-shelf transcription tools still struggle with mixed Malayalam and English (Manglish) speech, and most of them ship your audio to a cloud service. tranScripX records a discussion with visible consent, transcribes it locally with Whisper, labels the speakers, and uses a small local language model to clean up the Manglish and write notes someone can read later.
+Conversations in Kerala often switch languages in the middle of a sentence. tranScripX records with visible consent, checks bilingual readings against the audio and keeps a separate Manglish view. Listeners can replay uncertain phrases and correct them before exporting.
 
 ## Demo (video link + photos)
 
@@ -41,14 +60,17 @@ flowchart LR
     C --> E[Speaker diarization<br/>sherpa-onnx pyannote + TitaNet]
     D --> F[Merge words with speaker turns]
     E --> F
-    F --> G[Local SLM harness<br/>Qwen3 4B Instruct via Ollama]
-    G --> H[Cleaned Manglish transcript<br/>+ notes: summary, decisions, actions]
+    E --> R[Local bilingual decoding and phrase review]
+    R --> H[Editable Manglish display]
+    F --> H
+    R --> G[Local Ollama notes]
+    G --> I
     H --> I[SQLite + Markdown export]
 ```
 
 1. **Consent-first capture** — the browser UI requires an explicit "everyone agrees" confirmation before recording, shows a fixed red RECORDING banner while the mic is live, and announces "Recording is starting."
 2. **Local pipeline** — the server converts audio with ffmpeg, transcribes with Whisper large-v3-turbo (token timestamps), diarizes with sherpa-onnx (pyannote segmentation + TitaNet speaker embeddings), and merges word timings with speaker turns.
-3. **SLM harness** — a local Qwen3 4B Instruct model (via Ollama) rewrites the raw ASR into clean Manglish (or Malayalam script), then produces structured notes: title, summary, key points, decisions, action items and quotes. If the model is unavailable, an extractive fallback still produces notes.
+3. **Review and notes** — full review rechecks the audio. A deterministic transliterator renders Malayalam in Latin characters while retaining English. Local Qwen3 generates structured notes in sections. If unavailable, an extractive fallback produces notes.
 4. **Output** — notes and transcript are stored in SQLite and exported as Markdown.
 
 ## Bill of materials
@@ -62,7 +84,7 @@ flowchart LR
 | ffmpeg | 1 | 0 | https://ffmpeg.org |
 | **Total** | | **₹0** | |
 
-Everything is free and open source. No hardware is required beyond a laptop with a microphone.
+The specialist models need additional disk space. See the provenance notes before sharing code or weights.
 
 ## Build steps
 
@@ -110,7 +132,7 @@ scripts/         Setup, run and test-audio helpers
 bench/           WER/CER evaluation harness
 ```
 
-## Proof it works
+## Original Whisper benchmark before desktop integration
 
 Tested on a 46-second, two-speaker conversation (synthetic TTS voices, English) on the RTX 3060 laptop:
 
@@ -124,7 +146,7 @@ Tested on a 46-second, two-speaker conversation (synthetic TTS voices, English) 
 - Export to Markdown, session list and delete were verified through the HTTP API.
 - _Real Malayalam/Manglish recording results and WER numbers to be added._
 
-## What we learned
+## Lessons from the original prototype
 
 - Whisper large-v3-turbo handles Malayalam and English but code-mixed Manglish needs a cleanup pass; a small local LLM (Qwen3 4B Instruct) fixes spelling, punctuation and script choice quickly.
 - Thinking-mode models (Qwen3 4B, Qwen3.5 4B) waste minutes on chain-of-thought for simple rewrites; the non-thinking `qwen3:4b-instruct-2507` variant is ~50x faster for this task.
@@ -135,5 +157,7 @@ Tested on a 46-second, two-speaker conversation (synthetic TTS voices, English) 
 
 ## Credits and AI use
 
+- The local desktop version uses Tauri and the Vartha speech lab. [Provenance and distribution limits](review/README.md) apply to the imported code and models. Keep this integration private pending review.
+- Codex assisted with desktop integration, the local review pipeline, scoring and validation.
 - OpenAI Whisper (MIT) and whisper.cpp (MIT); faster-whisper (MIT); sherpa-onnx (Apache-2.0); Ollama; Qwen3 (Apache-2.0); ffmpeg.
 - AI tools used: Capy (coding agent) for scaffolding, research and implementation; the app itself runs local models only.

@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use anyhow::anyhow;
 
 use axum::extract::{Multipart, Path as AxPath, State};
 use axum::http::{header, StatusCode};
@@ -14,6 +15,9 @@ use crate::config::Config;
 use crate::db::Db;
 use crate::llm::Llm;
 use crate::pipeline;
+use axum::extract::DefaultBodyLimit;
+use tower_http::services::ServeFile;
+use tower::ServiceExt;
 
 static WEB: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../web");
 
@@ -24,6 +28,12 @@ pub struct AppState {
 }
 
 pub struct AppError(pub String);
+
+impl From<serde_json::Error> for AppError {
+    fn from(_: serde_json::Error) -> Self {
+        AppError("Unable to read this session's transcript".into())
+    }
+}
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
@@ -50,6 +60,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route("/api/sessions/{sid}", get(get_session).delete(delete_session))
         .route("/api/sessions/{sid}/export", get(export_session))
+        .route("/api/sessions/{sid}/audio", get(play_audio))
+        .route("/api/sessions/{sid}/edits", axum::routing::post(save_edits))
+        .route("/api/sessions/{sid}/explore", axum::routing::post(explore))
+        .layer(DefaultBodyLimit::max(256 * 1024 * 1024))
         .route("/static/{*path}", get(static_file))
         .with_state(state)
 }
@@ -107,6 +121,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "asr": { "model": model_name, "device": device, "ready": state.cfg.whisper_ready() },
         "diarization": state.cfg.diarization_ready(),
+        "review": crate::review::installed(&state.cfg),
         "llm": llm_info,
     }))
 }
@@ -127,6 +142,7 @@ async fn create_session(
     let mut glossary = String::new();
     let mut num_speakers: i32 = -1;
     let mut script = "manglish".to_string();
+    let mut review = true;
 
     while let Some(field) = multipart
         .next_field()
@@ -151,6 +167,7 @@ async fn create_session(
                 num_speakers = field.text().await.unwrap_or_default().parse().unwrap_or(-1)
             }
             "script" => script = field.text().await.unwrap_or_default(),
+            "review" => review = field.text().await.unwrap_or_default() != "off",
             _ => {}
         }
     }
@@ -158,12 +175,16 @@ async fn create_session(
     let Some((fname, bytes)) = audio else {
         return Err(AppError("missing audio field".into()));
     };
+    if serde_json::from_str::<Value>(&consent).ok().and_then(|c| c["agreed"].as_bool()) != Some(true) {
+        return Err(AppError("Participant consent is required".into()));
+    }
     let title = if title.trim().is_empty() {
         "Untitled conversation".to_string()
     } else {
         title.trim().to_string()
     };
     let options = json!({
+        "review": review,
         "language": if language.is_empty() { Value::Null } else { Value::String(language) },
         "glossary": glossary,
         "num_speakers": num_speakers,
@@ -245,6 +266,54 @@ async fn delete_session(
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn explore(
+    State(state): State<AppState>, AxPath(sid): AxPath<String>, Json(body): Json<Value>,
+) -> Result<Json<Value>, AppError> {
+    let s = state.db.get(&sid)?.ok_or_else(|| anyhow!("session not found"))?;
+    let tr: Value = serde_json::from_str(s.transcript.as_deref().unwrap_or(""))?;
+    let mut lines: Vec<crate::transcript::Utterance> = serde_json::from_value(tr["utterances"].clone())?;
+    for (i, line) in lines.iter_mut().enumerate() {
+        if let Some(edit) = tr["edits"][i].as_str().filter(|s| !s.is_empty()) {
+            line.text = edit.to_owned();
+        }
+    }
+    let question = body["question"].as_str().map(str::trim).map(str::to_owned);
+    if question.as_ref().is_some_and(|q| q.is_empty() || q.len() > 2000) {
+        return Err(AppError("Please enter a short question".into()));
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        crate::llm::explore(&Llm::new(&state.cfg), &lines, question.as_deref())
+    }).await.map_err(|_| AppError("Local model stopped".into()))??;
+    Ok(Json(json!({"text":result})))
+}
+
+async fn save_edits(
+    State(state): State<AppState>, AxPath(sid): AxPath<String>,
+    Json(edits): Json<Vec<String>>,
+) -> Result<Json<Value>, AppError> {
+    let s = state.db.get(&sid)?.ok_or_else(|| anyhow!("session not found"))?;
+    let mut tr: Value = serde_json::from_str(s.transcript.as_deref().unwrap_or(""))?;
+    let lines: Vec<crate::transcript::Utterance> = serde_json::from_value(tr["utterances"].clone())?;
+    if edits.len() != lines.len() || edits.iter().any(|e| e.len() > 16000 || e.contains(['\r','\n'])) {
+        return Err(AppError("Invalid transcript edits".into()));
+    }
+    tr["edits"] = json!(edits);
+    state.db.update(&sid, &[("transcript", SqlValue::Text(tr.to_string()))])?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn play_audio(
+    State(state): State<AppState>,
+    AxPath(sid): AxPath<String>,
+    req: axum::extract::Request,
+) -> Result<Response, AppError> {
+    let session = state.db.get(&sid)?.ok_or_else(|| anyhow!("session not found"))?;
+    let file = state.cfg.audio_dir().join(format!("{}.wav", session.id));
+    let mut resp = ServeFile::new(file).oneshot(req).await.unwrap().into_response();
+    resp.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    Ok(resp)
+}
+
 async fn export_session(
     State(state): State<AppState>,
     AxPath(sid): AxPath<String>,
@@ -266,7 +335,14 @@ async fn export_session(
         String::new(),
     ];
     let cleaned = tr.get("cleaned").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-    if !cleaned.is_empty() {
+    if let Some(display) = tr["display"].as_array() {
+        for (i, u) in display.iter().enumerate() {
+            let start = u["start"].as_f64().unwrap_or_default() as f32;
+            let spk = u["speaker"].as_i64().unwrap_or_default() + 1;
+            let text = tr["edits"][i].as_str().filter(|s| !s.is_empty()).or_else(|| u["text"].as_str()).unwrap_or("");
+            parts.push(format!("[{}] Speaker {spk}: {text}", crate::llm::ts(start)));
+        }
+    } else if !cleaned.is_empty() {
         parts.push(cleaned);
     } else if let Some(utts) = tr.get("utterances").and_then(|v| v.as_array()) {
         for u in utts {
@@ -280,7 +356,7 @@ async fn export_session(
     let filename: String = s
         .title
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
         .collect();
     let filename = filename.trim().to_string();
     let filename = if filename.is_empty() { "notes".to_string() } else { filename };

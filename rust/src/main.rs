@@ -5,7 +5,9 @@ mod db;
 mod diarize;
 mod download;
 mod llm;
+mod manglish;
 mod pipeline;
+mod review;
 mod server;
 mod transcript;
 
@@ -46,8 +48,14 @@ enum Cmd {
         glossary: String,
         #[arg(long, default_value_t = -1)]
         speakers: i32,
+        /// Skip specialist audio review.
+        #[arg(long)]
+        fast: bool,
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Local, private JSON with original, review and display text for scoring.
+        #[arg(long)]
+        session_json: Option<PathBuf>,
     },
     /// Download the offline models
     Download {
@@ -90,10 +98,10 @@ fn main() -> anyhow::Result<()> {
             let state = server::AppState { cfg: cfg.clone(), db };
             let app = server::router(state);
             let addr = std::net::SocketAddr::from(([127, 0, 0, 1], cfg.port));
-            let url = format!("http://127.0.0.1:{}", cfg.port);
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async move {
                 let listener = tokio::net::TcpListener::bind(addr).await?;
+                let url = format!("http://{}", listener.local_addr()?);
                 println!("tranScripX running at {url}");
                 if !no_open {
                     let u = url.clone();
@@ -106,7 +114,7 @@ fn main() -> anyhow::Result<()> {
                 Ok::<(), anyhow::Error>(())
             })?;
         }
-        Cmd::Transcribe { audio, title, language, script, glossary, speakers, out } => {
+        Cmd::Transcribe { audio, title, language, script, glossary, speakers, out, fast, session_json } => {
             let res = pipeline::run_file(
                 &cfg,
                 &audio,
@@ -115,7 +123,20 @@ fn main() -> anyhow::Result<()> {
                 &glossary,
                 &script,
                 speakers,
+                !fast,
             )?;
+            println!("Bilingual review: {}", res.review.status);
+            if let Some(p) = session_json {
+                let report = serde_json::json!({
+                    "duration": res.duration, "language": res.language, "options": {"script": script},
+                    "transcript": {
+                        "segments": res.segments, "review": res.review, "diarization": res.turns,
+                        "utterances": res.utterances, "cleaned": res.cleaned,
+                        "whisper": transcript::merge_speakers(&res.segments, &res.turns)
+                    }
+                });
+                std::fs::write(p, serde_json::to_vec_pretty(&report)?)?;
+            }
             let speaker_count = res.turns.iter().map(|t| t.speaker).collect::<HashSet<_>>().len();
             println!(
                 "Language: {} | Duration: {:.1}s | Speakers: {}",

@@ -2,6 +2,16 @@
 
 Measures Word Error Rate (WER) and Character Error Rate (CER) of the ASR backend on real recordings.
 
+## Desktop pipeline
+
+Generate JSON with the Rust CLI using `--session-json data\private-session.json`. Score each original-script draft against the same independently checked bilingual transcript. Score Manglish separately against a checked Latin transliteration. Leave out speaker labels and timestamps. Keep these files local.
+
+```powershell
+.\.review-venv\Scripts\python.exe bench\evaluate.py --session data\private-session.json --reference reference\original.txt --manglish-reference reference\manglish.txt
+```
+
+Missing references or stages produce null scores. Empty references are invalid. Normalization preserves Malayalam vowel signs, combining marks and joiners. Character error rate counts Unicode code points excluding whitespace. Different transliteration conventions can change the score. The commands below cover the separate Python Whisper baseline.
+
 ## Data layout
 
 Either a folder of pairs:
@@ -27,7 +37,7 @@ uv run python bench/evaluate.py --data bench/data/manglish --model large-v3-turb
 uv run python bench/evaluate.py --manifest bench/data/manifest.json --out bench/results/latest.json
 ```
 
-The script normalizes text (lowercase, punctuation stripped, whitespace collapsed) before scoring, so script and punctuation differences do not inflate the error rate.
+The baseline report includes text and local paths. Save it only in an ignored local directory.
 
 ## Notes
 

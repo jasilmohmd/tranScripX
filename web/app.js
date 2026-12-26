@@ -14,7 +14,7 @@ async function api(path, opts = {}) {
     let msg = `${res.status}`;
     try {
       const j = await res.json();
-      msg = j.detail || msg;
+      msg = j.error || j.detail || msg;
     } catch (_) {}
     throw new Error(msg);
   }
@@ -48,9 +48,10 @@ async function loadHealth() {
   try {
     const h = await api("/api/health");
     const rows = [
-      ["ASR", `${h.asr.model} · ${h.asr.device}`, true],
+      ["Whisper", h.asr.ready ? h.asr.device.toUpperCase() : "unavailable", h.asr.ready],
+      ["Bilingual review", h.review ? "installed" : "not installed", h.review],
       ["Speakers", h.diarization ? "ready" : "not installed", h.diarization],
-      ["Notes LLM", h.llm.available && h.llm.has_model ? h.llm.model : h.llm.available ? `${h.llm.model} (pull needed)` : "offline fallback", h.llm.available && h.llm.has_model],
+      ["Local notes", h.llm.available && h.llm.has_model ? h.llm.model.split("-")[0] : "extractive", h.llm.available && h.llm.has_model],
     ];
     el.innerHTML = rows
       .map(([k, v, ok]) => `<div class="h-row"><span>${esc(k)}</span><span class="${ok ? "ok" : "off"}">${esc(v)}</span></div>`)
@@ -91,6 +92,8 @@ function renderSessionList() {
 
 /* ---------------- views ---------------- */
 function showHome() {
+  if (state.rec) return;
+  resetAudio();
   stopPolling();
   state.currentId = null;
   $("#view-home").classList.remove("hidden");
@@ -99,8 +102,12 @@ function showHome() {
 }
 
 async function openSession(id) {
+  if (state.rec) return;
+  resetAudio();
+  $('.tab[data-tab="transcript"]').click();
   stopPolling();
   state.currentId = id;
+  $("#question").value = $("#answer").textContent = "";
   $("#view-home").classList.add("hidden");
   $("#view-session").classList.remove("hidden");
   renderSessionList();
@@ -164,8 +171,10 @@ function renderSession(s) {
   $("#pBar").style.background = "";
 
   const tr = s.transcript || {};
+  $("#player").hidden = !tr.display;
   $("#tab-notes").innerHTML = renderMarkdown(s.notes || "_No notes yet._");
   $("#tab-transcript").innerHTML = renderTranscript(tr);
+  if (tr.display) mountReview(s);
   $("#tab-raw").innerHTML = renderRaw(tr);
 }
 
@@ -251,7 +260,9 @@ function renderTranscript(tr) {
 function renderRaw(tr) {
   const segs = tr.segments || [];
   if (!segs.length) return `<div class="empty">No raw segments.</div>`;
-  return segs
+  const warning = segs.some(s => s.text.includes("�"))
+    ? '<p class="muted">Whisper returned damaged text in this draft. Check the audio and bilingual readings before using it.</p>' : "";
+  return warning + segs
     .map((s) => `<div class="raw-seg"><span class="t">${fmtTime(s.start)} → ${fmtTime(s.end)}</span>${esc(s.text)}</div>`)
     .join("");
 }
@@ -281,12 +292,14 @@ function drawIdleWave() {
   const canvas = $("#wave");
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = "#d9cfbd";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, canvas.height / 2);
-  ctx.lineTo(canvas.width, canvas.height / 2);
-  ctx.stroke();
+  ctx.fillStyle = "#95ecc4";
+  for (let i = 0; i < 106; i++) {
+    const envelope = Math.sin(Math.PI * i / 106) ** 2;
+    const h = 3 + envelope * (8 + 58 * Math.abs(Math.sin(i * 1.3) * Math.cos(i * .18)));
+    ctx.beginPath();
+    ctx.roundRect(i * 6 + 3, (96 - h) / 2, 3, h, 2);
+    ctx.fill();
+  }
 }
 
 function drawWave(analyser) {
@@ -300,7 +313,7 @@ function drawWave(analyser) {
     const bars = 64;
     const step = Math.floor(data.length / bars);
     const bw = canvas.width / bars;
-    ctx.fillStyle = "#d6452f";
+    ctx.fillStyle = "#95ecc4";
     for (let i = 0; i < bars; i++) {
       let v = 0;
       for (let j = 0; j < step; j++) v = Math.max(v, data[i * step + j]);
@@ -465,6 +478,7 @@ async function uploadAudio(blob, filename) {
   fd.append("consent", opts.consent);
   fd.append("language", opts.language);
   fd.append("script", opts.script);
+  fd.append("review", $("#review").value);
   fd.append("num_speakers", opts.num_speakers);
   fd.append("glossary", opts.glossary);
 
@@ -483,6 +497,40 @@ async function uploadAudio(blob, filename) {
 
 /* ---------------- events ---------------- */
 function bindEvents() {
+  async function explore(question) {
+    const id = state.currentId;
+    const output = $("#answer");
+    const buttons = $$("#ask button");
+    buttons.forEach(b => b.disabled = true);
+    output.textContent = "Reading the transcript locally…";
+    try {
+      const result = await api("/api/sessions/" + id + "/explore", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
+      });
+      if (id === state.currentId) output.textContent = result.text;
+    } catch (e) {
+      if (id === state.currentId) output.textContent = e.message;
+    } finally { buttons.forEach(b => b.disabled = false); }
+  }
+  $("#ask").onsubmit = e => {
+    e.preventDefault();
+    const q = $("#question").value.trim();
+    if (q) explore(q); else $("#question").focus();
+  };
+  $("#translate").onclick = () => explore(null);
+  $("#importBtn").onkeydown = e => {
+    if (["Enter", " "].includes(e.key)) { e.preventDefault(); $("#fileInput").click(); }
+  };
+  function updateMode() {
+    const hi = $("#language").value === "hi";
+    $("#review").disabled = hi;
+    const mode = hi || $("#review").value === "off" ? "Whisper only" : "Full review";
+    const speakers = $("#numSpeakers").value;
+    $("#modeLabel").textContent = [mode, $("#script").value === "manglish" ? "Manglish" : "Malayalam",
+      speakers === "-1" ? "Auto-detect speakers" : speakers + " speakers"].join(" · ");
+  }
+  $$(".options select").forEach(el => el.addEventListener("change", updateMode));
+  updateMode();
   $("#newBtn").addEventListener("click", () => {
     showHome();
     $("#title").focus();

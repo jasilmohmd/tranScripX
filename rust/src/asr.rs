@@ -25,6 +25,41 @@ pub struct Asr {
     threads: i32,
 }
 
+// Whisper tokens can end in the middle of a UTF-8 code point. Keep the bytes
+// until a whole word is available so even speaker splits stay on word boundaries.
+#[derive(Default)]
+struct WordBuffer {
+    bytes: Vec<u8>,
+    start: f32,
+    end: f32,
+    prob: f32,
+}
+
+impl WordBuffer {
+    fn push(&mut self, out: &mut Vec<Word>, bytes: &[u8], start: f32, end: f32, prob: f32) {
+        if bytes.is_empty() || bytes.starts_with(b"[_") { return; }
+        if bytes[0].is_ascii_whitespace() { self.flush(out); }
+        if self.bytes.is_empty() {
+            self.start = start;
+            self.prob = prob;
+        }
+        self.bytes.extend_from_slice(bytes);
+        self.end = end.max(self.start);
+        self.prob = self.prob.min(prob);
+    }
+
+    fn flush(&mut self, out: &mut Vec<Word>) {
+        if self.bytes.is_empty() { return; }
+        out.push(Word {
+            word: String::from_utf8_lossy(&self.bytes).into_owned(),
+            start: self.start,
+            end: self.end,
+            prob: self.prob,
+        });
+        self.bytes.clear();
+    }
+}
+
 pub fn gpu_enabled() -> bool {
     cfg!(any(feature = "cuda", feature = "metal", feature = "vulkan"))
 }
@@ -71,19 +106,15 @@ impl Asr {
             let start = seg.start_timestamp() as f32 / 100.0;
             let end = seg.end_timestamp() as f32 / 100.0;
             let mut words = Vec::new();
+            let mut buf = WordBuffer::default();
             for j in 0..seg.n_tokens() {
                 let Some(tok) = seg.get_token(j) else { continue };
                 let td = tok.token_data();
-                let w = tok.to_str_lossy()?.to_string();
-                if w.is_empty() || w.starts_with("[_") {
-                    continue;
-                }
-                words.push(Word {
-                    start: td.t0 as f32 / 100.0,
-                    end: td.t1 as f32 / 100.0,
-                    word: w,
-                    prob: td.p,
-                });
+                buf.push(&mut words, tok.to_bytes()?, td.t0 as f32 / 100.0, td.t1 as f32 / 100.0, td.p);
+            }
+            buf.flush(&mut words);
+            if words.iter().map(|w| w.word.as_str()).collect::<String>().trim() != text {
+                words.clear(); // Preserve the intact segment if it cannot be aligned.
             }
             if !text.is_empty() {
                 out.push(Segment { start, end, text, words });
@@ -93,4 +124,18 @@ impl Asr {
         let lang = whisper_rs::get_lang_str(lang_id).unwrap_or("unknown").to_string();
         Ok((out, lang))
     }
+}
+
+#[test]
+fn pieces_of_malayalam_words_stay_together() {
+    let mut buf = WordBuffer::default();
+    let mut words = vec![];
+    for (i, b) in " നമുക്ക് next".bytes().enumerate() {
+        buf.push(&mut words, &[b], i as f32, i as f32 + 1., 0.9);
+    }
+    buf.flush(&mut words);
+    assert_eq!(words.len(), 2);
+    assert_eq!(words[0].word, " നമുക്ക്");
+    assert_eq!(words[1].word, " next");
+    assert_eq!(words[0].end, words[1].start);
 }

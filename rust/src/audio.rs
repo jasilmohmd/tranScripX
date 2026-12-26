@@ -7,7 +7,13 @@ pub fn convert_to_wav(src: &Path, dst: &Path) -> Result<()> {
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let output = Command::new("ffmpeg")
+    let mut command = Command::new("ffmpeg");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let output = command
         .arg("-y")
         .arg("-i")
         .arg(src)

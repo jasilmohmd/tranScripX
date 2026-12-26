@@ -1,0 +1,8 @@
+{
+  "productName": "tranScripX",
+  "version": "0.2.0",
+  "identifier": "local.transcripx.desktop",
+  "build": { "frontendDist": "../web" },
+  "app": { "windows": [], "withGlobalTauri": false },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

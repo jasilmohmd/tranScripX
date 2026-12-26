@@ -12,7 +12,7 @@ use crate::db::Db;
 use crate::diarize::Turn;
 use crate::llm::Llm;
 use crate::transcript::Utterance;
-use crate::{audio, diarize, llm, transcript};
+use crate::{audio, diarize, llm, review, transcript};
 
 static JOB_LOCK: Mutex<()> = Mutex::new(());
 static ASR_CACHE: Mutex<Option<Arc<Asr>>> = Mutex::new(None);
@@ -95,23 +95,38 @@ fn run(cfg: &Config, db: &Db, sid: &str) -> Result<()> {
             }
         }
     }
-    let utterances = transcript::merge_speakers(&segments, &turns);
+    let whisper = transcript::merge_speakers(&segments, &turns);
+    let enabled = opts.get("review").and_then(Value::as_bool).unwrap_or(true) && language != Some("hi");
+    if enabled { set(db, sid, None, "Checking Malayalam and English against the audio", 0.62); }
+    let review = review::run(cfg, &wav, &turns, enabled);
+    let utterances = review.lines(&whisper);
     let speakers = utterances.iter().map(|u| u.speaker).collect::<HashSet<_>>().len();
     let _ = db.update(sid, &[("speakers", SqlValue::Integer(speakers as i64))]);
-    set(db, sid, None, "Writing notes", 0.7);
+    set(db, sid, None, "Preparing transcript and notes", 0.84);
 
     let script = opts.get("script").and_then(|v| v.as_str()).unwrap_or("manglish");
     let llm_client = Llm::new(cfg);
     let (notes, cleaned) = llm::build_notes_and_clean(&llm_client, &utterances, &s.title, glossary, script);
 
+    let mut display = utterances.clone();
+    if script == "manglish" {
+        for line in &mut display { line.text = crate::manglish::latin(&line.text); }
+    }
     let data = json!({
+        "display": display,
+        "latin": utterances.iter().map(|u| crate::manglish::latin(&u.text)).collect::<Vec<_>>(),
+        "alternate_latin": review.rows.iter().map(|u| crate::manglish::latin(&u.alternative)).collect::<Vec<_>>(),
+        "draft_latin": review.rows.iter().map(|u| crate::manglish::latin(&u.draft)).collect::<Vec<_>>(),
         "language": lang,
         "segments": segments,
+        "whisper": whisper,
+        "whisper_latin": whisper.iter().map(|u| crate::manglish::latin(&u.text)).collect::<Vec<_>>(),
+        "review": review,
         "utterances": utterances,
         "cleaned": cleaned,
         "diarization": turns,
     });
-    let _ = db.update(
+    db.update(
         sid,
         &[
             ("transcript", SqlValue::Text(data.to_string())),
@@ -120,11 +135,12 @@ fn run(cfg: &Config, db: &Db, sid: &str) -> Result<()> {
             ("stage", SqlValue::Text("Done".into())),
             ("progress", SqlValue::Real(1.0)),
         ],
-    );
+    )?;
     Ok(())
 }
 
 pub struct FileOutput {
+    pub review: review::Review,
     pub language: String,
     pub duration: f64,
     pub segments: Vec<Segment>,
@@ -142,6 +158,7 @@ pub fn run_file(
     glossary: &str,
     script: &str,
     num_speakers: i32,
+    bilingual: bool,
 ) -> Result<FileOutput> {
     let _guard = JOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let wav = cfg.audio_dir().join(format!("cli-{}.wav", uuid::Uuid::new_v4().simple()));
@@ -171,11 +188,14 @@ pub fn run_file(
             }
         }
     }
-    let utterances = transcript::merge_speakers(&segments, &turns);
+    let whisper = transcript::merge_speakers(&segments, &turns);
+    let review = review::run(cfg, &wav, &turns, bilingual && language != Some("hi"));
+    let utterances = review.lines(&whisper);
     let llm_client = Llm::new(cfg);
     let (notes, cleaned) = llm::build_notes_and_clean(&llm_client, &utterances, title, glossary, script);
     let _ = std::fs::remove_file(&wav);
     Ok(FileOutput {
+        review,
         language: lang,
         duration,
         segments,

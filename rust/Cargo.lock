@@ -1880,6 +1880,7 @@ dependencies = [
  "sherpa-onnx",
  "tar",
  "tokio",
+ "tower",
  "tower-http",
  "uuid",
  "whisper-rs",

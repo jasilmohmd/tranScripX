@@ -24,6 +24,7 @@ sherpa-onnx = { version = "2.0.4", default-features = false, features = ["shared
 tar = "0.4"
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["fs"] }
+tower = { version = "0.5", features = ["util"] }
 uuid = { version = "1", features = ["v4"] }
 whisper-rs = "0.16"
 

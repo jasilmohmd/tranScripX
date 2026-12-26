@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>tranScripX — offline conversation notes</title>
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/studio.css" />
 </head>
 <body>
   <div id="recBanner" class="rec-banner hidden">
@@ -14,7 +15,7 @@
   <div id="app">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">tX</div>
+          <div class="brand-mark"><svg width="27" height="27" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 13v6m6-11v16m6-21v26m6-19v12m6-8v4"/></svg></div>
         <div>
           <div class="brand-name">tranScripX</div>
           <div class="brand-sub">offline conversation notes</div>
@@ -32,8 +33,9 @@
     <main class="main">
       <section id="view-home" class="view">
         <div class="hero">
-          <h1>Capture the conversation.</h1>
-          <p>Record a discussion, get a speaker-labelled transcript and readable notes. Everything runs on this laptop — no internet, no cloud.</p>
+            <div class="eyebrow">Recording studio</div>
+            <h1>New conversation</h1>
+            <p>Speak Malayalam, English or a mix of both. Review the Manglish transcript alongside the audio.</p>
         </div>
 
         <div class="card recorder-card">
@@ -54,8 +56,15 @@
           </div>
 
           <details class="options">
-            <summary>Options</summary>
+            <summary id="modeLabel">Full review · Manglish · Auto-detect speakers</summary>
             <div class="options-grid">
+              <div class="field">
+                <label for="review">Recognition</label>
+                <select id="review">
+                  <option value="full">Full review · Malayalam + English</option>
+                  <option value="off">Fast · Whisper only</option>
+                </select>
+              </div>
               <div class="field">
                 <label for="language">Spoken language</label>
                 <select id="language">
@@ -104,14 +113,12 @@
             </div>
           </div>
 
-          <div class="divider"><span>or</span></div>
-
           <label class="upload">
-            <input id="fileInput" type="file" accept="audio/*,video/*" />
-            <span class="btn block">Upload an audio file (wav, mp3, m4a, webm…)</span>
+            <input id="fileInput" type="file" accept="audio/*,video/*,.aac" />
+            <span class="btn block" tabindex="0" role="button" id="importBtn">↑ &nbsp; Import a recording</span>
           </label>
 
-          <p class="privacy">Audio, transcripts and notes stay in <code>data/</code> on this machine. Nothing is sent anywhere.</p>
+          <p class="privacy">Saved on this computer · AAC, MP3, WAV, WebM and more</p>
         </div>
       </section>
 
@@ -138,19 +145,34 @@
         </div>
 
         <div id="sessionBody" class="hidden">
+          <audio id="player" controls preload="metadata"></audio>
           <div class="tabs">
-            <button class="tab active" data-tab="notes">Notes</button>
-            <button class="tab" data-tab="transcript">Transcript</button>
-            <button class="tab" data-tab="raw">Raw ASR</button>
+            <button class="tab active" data-tab="transcript">Transcript</button>
+            <button class="tab" data-tab="notes">Notes</button>
+            <button class="tab" data-tab="explore">Ask &amp; translate</button>
+            <button class="tab" data-tab="raw">Whisper original</button>
           </div>
-          <div id="tab-notes" class="tab-panel card notes"></div>
-          <div id="tab-transcript" class="tab-panel card hidden"></div>
+          <div id="tab-notes" class="tab-panel card notes hidden"></div>
+          <div id="tab-explore" class="tab-panel card hidden">
+            <form id="ask" class="field">
+              <label for="question">Ask about this conversation</label>
+              <input type="text" id="question" maxlength="500" placeholder="What did we decide about the venue?" />
+              <div class="actions">
+                <button type="submit" class="btn primary">Ask locally</button>
+                <button type="button" id="translate" class="btn">Translate to English</button>
+              </div>
+            </form>
+            <p class="muted">Check generated answers and translations against the audio.</p>
+            <div class="txt" id="answer" style="white-space:pre-wrap" role="status"></div>
+          </div>
+          <div id="tab-transcript" class="tab-panel card"></div>
           <div id="tab-raw" class="tab-panel card hidden"></div>
         </div>
       </section>
     </main>
   </div>
 
+  <script src="/static/review.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

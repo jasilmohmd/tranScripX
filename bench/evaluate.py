@@ -21,14 +21,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".webm", ".ogg", ".flac", ".mp4"}
+AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".aac", ".webm", ".ogg", ".flac", ".mp4"}
 
 
 def normalize(text: str) -> str:
-    text = unicodedata.normalize("NFC", text).lower()
-    text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+    text = unicodedata.normalize("NFC", text).casefold()
+    # Vartha's LNM + joiners convention. Malayalam vowel signs are marks.
+    kept = (ch if unicodedata.category(ch)[0] in "LNM" or ch in "\u200c\u200d"
+            else " " for ch in text)
+    return " ".join("".join(kept).split())
 
 
 def edit_distance(a: list, b: list) -> int:
@@ -46,14 +47,14 @@ def edit_distance(a: list, b: list) -> int:
 def wer(ref: str, hyp: str) -> float:
     r, h = normalize(ref).split(), normalize(hyp).split()
     if not r:
-        return 0.0 if not h else 1.0
+        raise ValueError("A nonempty checked reference is required")
     return edit_distance(r, h) / len(r)
 
 
 def cer(ref: str, hyp: str) -> float:
     r, h = list(normalize(ref).replace(" ", "")), list(normalize(hyp).replace(" ", ""))
     if not r:
-        return 0.0 if not h else 1.0
+        raise ValueError("A nonempty checked reference is required")
     return edit_distance(r, h) / len(r)
 
 
@@ -77,6 +78,31 @@ def load_pairs(args) -> list[tuple[Path, str]]:
     return pairs
 
 
+def score_session(session, reference=None, manglish_reference=None):
+    """Score the same audio at each stage. No raw audio or text in the report."""
+    tr = session["transcript"]
+    rows = tr.get("review", {}).get("rows", [])
+    results = {}
+
+    def compare(name, ref, hypothesis):
+        if ref is None or hypothesis is None:
+            results[name] = {"wer": None, "cer": None}
+        else:
+            results[name] = {"wer": wer(ref, hypothesis), "cer": cer(ref, hypothesis)}
+
+    compare("whisper", reference, " ".join(s["text"] for s in tr["segments"]))
+    for stage in ("draft", "strict", "text"):
+        compare("full_phrases" if stage == "text" else stage, reference,
+                " ".join(s[stage] for s in rows) if rows else None)
+    cleaned = tr.get("cleaned", "")
+    if session["options"].get("script") == "manglish" and cleaned:
+        cleaned = re.sub(r"^\[\d+:\d+\] Speaker \d+: *", "", cleaned, flags=re.MULTILINE)
+        compare("manglish", manglish_reference, cleaned)
+    else:
+        compare("manglish", manglish_reference, None)
+    return results
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", help="folder with audio + .txt pairs")
@@ -87,7 +113,19 @@ def main() -> None:
     ap.add_argument("--compute", default="auto")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--out", default="")
+    ap.add_argument("--session", type=Path, help="Saved Rust session JSON")
+    ap.add_argument("--reference", type=Path, help="Checked bilingual text")
+    ap.add_argument("--manglish-reference", type=Path, help="Checked Latin Manglish text")
     args = ap.parse_args()
+    if args.session:
+        read = lambda p: p.read_text(encoding="utf-8-sig") if p else None
+        scores = score_session(json.loads(read(args.session)), read(args.reference),
+                               read(args.manglish_reference))
+        report = json.dumps(scores, indent=2)
+        print(report)
+        if args.out:
+            Path(args.out).write_text(report, encoding="utf-8")
+        return
     if not args.data and not args.manifest:
         ap.error("pass --data or --manifest")
 
