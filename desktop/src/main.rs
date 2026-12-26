@@ -15,9 +15,9 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let exe = std::env::current_exe()?;
-            let root = exe.ancestors().find(|dir| dir.join(".build/backend/release/transcripx.exe").exists())
+            let root = exe.ancestors().find(|dir| dir.join(".build/backend/release/transcripx-engine.exe").exists())
                 .ok_or("Build the local backend first")?;
-            let mut command = Command::new(root.join(".build/backend/release/transcripx.exe"));
+            let mut command = Command::new(root.join(".build/backend/release/transcripx-engine.exe"));
             command.current_dir(root);
             #[cfg(windows)]
             {

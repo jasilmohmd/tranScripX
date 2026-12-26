@@ -9,7 +9,7 @@ const path = require("node:path");
 async function main() {
   const root = path.resolve(__dirname, "..");
   const scratch = fs.mkdtempSync(path.join(root, ".build", "studio-test-"));
-  const backend = spawn(path.join(root, ".build/backend/release/transcripx.exe"), ["serve", "--port", "0", "--no-open"], {
+  const backend = spawn(path.join(root, ".build/backend/release/transcripx-engine.exe"), ["serve", "--port", "0", "--no-open"], {
     cwd: root, windowsHide: true, env: {...process.env, TRANSCRIPX_DATA:scratch, OLLAMA_URL:"http://127.0.0.1:11434", TRANSCRIPX_LLM_ENABLED:process.env.TEST_FULL ? "1":"0"}
   });
   backend.stderr.resume();
@@ -70,6 +70,9 @@ async function main() {
     assert.doesNotMatch(await (await page.request.get(exportUrl)).text(),/Edited meeting line/);
     await page.click('[data-tab="notes"]');
     await page.waitForSelector("#tab-notes h1");
+    await page.locator(".note-seek").first().click();
+    await page.waitForFunction(()=>!document.querySelector("#player").paused);
+    await page.locator("#player").evaluate(el=>el.pause());
     if (process.env.TEST_FULL) {
       await page.click('[data-tab="explore"]');
       await page.fill("#question", "What venue is mentioned?");

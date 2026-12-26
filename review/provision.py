@@ -9,6 +9,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 WEIGHTS = Path(os.getenv("TRANSCRIPX_MODELS", ROOT / "models")) / "weights"
 SOURCES = {
+    "koyal": ("adalat-ai/koyal-ml-120m-1.0-onnx", "ed18dec018d95dd099ce22dbd6e951dd1e28bf55", {
+        "config.json": "81f3716a75219511ecec12e9df30080c50e7fc17cf4f48eb985bd0e98d6a3336",
+        "vocab.txt": "c2db7814441179ee8eb587120d9449fc398971b3197aa53136e0f104625ebfa4",
+        "decoder_joint-model.onnx": "c87008adb979379d2196af64f9d4e717f17397c8fd85cc064863ba9bf1a6d872",
+        "encoder-model.onnx": "1cdb0d8c7bc28e3ff7fe764b8bc01abea25adbf829469014f487539f2e38f623",
+    }),
     "indic-ml": ("akm9191/sherpa-onnx-indicconformer-ml-int8", "main", {
         "model.int8.onnx": "390b8f9e7092324d9da586829114db62f792e917d59e86e57771f058ff0d6733",
         "tokens.txt": "6b025c3055708763a952d21b73556ed02c9abd88cc706ff42e3cb94a984bdb88",

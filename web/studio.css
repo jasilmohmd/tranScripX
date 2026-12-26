@@ -46,6 +46,10 @@ body { font-family:"Segoe UI",system-ui,sans-serif; }
 #player {width:100%;margin:0 0 16px;accent-color:#185742}
 .review-head {padding-bottom:15px;border-bottom:1px solid var(--line);font-size:13px}
 .review-head strong {font-size:16px}
+.review-head .btn {margin-top:10px;padding:6px 12px}
+.review-head button[aria-pressed="true"] {background:#174b40;color:#fff}
+.check-reading {font-size:12px;font-weight:600;color:#8e4815;margin-top:5px}
+.note-seek {border:0;background:#ebf6ef;color:#105640;cursor:pointer;border-radius:6px;padding:5px 8px;font-variant-numeric:tabular-nums}
 #editStatus {display:block;color:var(--muted);font-size:12px;margin-top:4px}
 .reading {border-bottom:1px solid var(--line);padding:8px 0}
 .reading:last-child {border:0}

@@ -98,7 +98,7 @@ fn run(cfg: &Config, db: &Db, sid: &str) -> Result<()> {
     let whisper = transcript::merge_speakers(&segments, &turns);
     let enabled = opts.get("review").and_then(Value::as_bool).unwrap_or(true) && language != Some("hi");
     if enabled { set(db, sid, None, "Checking Malayalam and English against the audio", 0.62); }
-    let review = review::run(cfg, &wav, &turns, enabled);
+    let review = review::run(cfg, &wav, src, &turns, enabled, num_speakers);
     let utterances = review.lines(&whisper);
     let speakers = utterances.iter().map(|u| u.speaker).collect::<HashSet<_>>().len();
     let _ = db.update(sid, &[("speakers", SqlValue::Integer(speakers as i64))]);
@@ -106,7 +106,8 @@ fn run(cfg: &Config, db: &Db, sid: &str) -> Result<()> {
 
     let script = opts.get("script").and_then(|v| v.as_str()).unwrap_or("manglish");
     let llm_client = Llm::new(cfg);
-    let (notes, cleaned) = llm::build_notes_and_clean(&llm_client, &utterances, &s.title, glossary, script);
+    let (mut notes, cleaned) = llm::build_notes_and_clean(&llm_client, &utterances, &s.title, &review, script);
+    notes.push_str(&review.overlap_notes(script));
 
     let mut display = utterances.clone();
     if script == "manglish" {
@@ -117,6 +118,7 @@ fn run(cfg: &Config, db: &Db, sid: &str) -> Result<()> {
         "latin": utterances.iter().map(|u| crate::manglish::latin(&u.text)).collect::<Vec<_>>(),
         "alternate_latin": review.rows.iter().map(|u| crate::manglish::latin(&u.alternative)).collect::<Vec<_>>(),
         "draft_latin": review.rows.iter().map(|u| crate::manglish::latin(&u.draft)).collect::<Vec<_>>(),
+        "strict_latin": review.rows.iter().map(|u| crate::manglish::latin(&u.strict)).collect::<Vec<_>>(),
         "language": lang,
         "segments": segments,
         "whisper": whisper,
@@ -189,10 +191,11 @@ pub fn run_file(
         }
     }
     let whisper = transcript::merge_speakers(&segments, &turns);
-    let review = review::run(cfg, &wav, &turns, bilingual && language != Some("hi"));
+    let review = review::run(cfg, &wav, audio_path, &turns, bilingual && language != Some("hi"), num_speakers);
     let utterances = review.lines(&whisper);
     let llm_client = Llm::new(cfg);
-    let (notes, cleaned) = llm::build_notes_and_clean(&llm_client, &utterances, title, glossary, script);
+    let (mut notes, cleaned) = llm::build_notes_and_clean(&llm_client, &utterances, title, &review, script);
+    notes.push_str(&review.overlap_notes(script));
     let _ = std::fs::remove_file(&wav);
     Ok(FileOutput {
         review,

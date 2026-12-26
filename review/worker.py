@@ -1,7 +1,6 @@
 """One local request over stdin. JSON results only on stdout. Never opens a network socket."""
 from pathlib import Path
 import json
-import os
 import sys
 import wave
 
@@ -92,7 +91,14 @@ def main():
         if (f.getnchannels(), f.getsampwidth(), f.getframerate()) != (1, 2, RATE):
             raise ValueError("Expected mono 16 kHz PCM16")
         samples = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(np.float32) / 32768
-    rows = decode(load_model(), samples, request.get("turns", []))
+    model = load_model()
+    turns = request.get("turns", [])
+    if (WEIGHTS / "koyal").is_dir():
+        from conversation import decode as conversation, load_koyal
+        rows = conversation(model, load_koyal(), samples, turns,
+                            request.get("speakers", -1), request.get("source"))
+    else:
+        rows = decode(model, samples, turns)
     json.dump(rows, sys.stdout, ensure_ascii=True, allow_nan=False)
 
 

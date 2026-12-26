@@ -7,12 +7,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 #[derive(Serialize, Deserialize, Debug)]
+pub struct Interruption {
+    pub start: f32,
+    pub end: f32,
+    pub text: String,
+    #[serde(default)]
+    pub latin: String,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Reading {
     #[serde(flatten)]
     pub line: Utterance,
     pub draft: String,
     pub strict: String,
     pub alternative: String,
+    #[serde(default)]
+    pub flags: Vec<String>,
+    #[serde(default)]
+    pub engine: String,
+    #[serde(default)]
+    pub interruptions: Vec<Interruption>,
 }
 
 #[derive(Serialize, Default)]
@@ -36,7 +51,7 @@ pub fn installed(cfg: &Config) -> bool {
             .iter().all(|f| cfg.models_dir.join("weights").join(f).is_file())
 }
 
-fn decode(cfg: &Config, wav: &Path, turns: &[Turn]) -> Result<Vec<Reading>> {
+fn decode(cfg: &Config, wav: &Path, source: &Path, turns: &[Turn], speakers: i32) -> Result<Vec<Reading>> {
     let mut cmd = Command::new(python(cfg));
     #[cfg(windows)]
     {
@@ -46,7 +61,7 @@ fn decode(cfg: &Config, wav: &Path, turns: &[Turn]) -> Result<Vec<Reading>> {
     let mut child = cmd.args(["-B", "-X", "utf8"]).arg(cfg.root.join("review/worker.py"))
         .env("TRANSCRIPX_MODELS", &cfg.models_dir)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let data = json!({"wav": wav, "turns": turns}).to_string();
+    let data = json!({"wav": wav, "source":source, "turns": turns, "speakers": speakers}).to_string();
     let sent = child.stdin.take().unwrap().write_all(data.as_bytes());
     let output = child.wait_with_output()?;
     if !output.status.success() {
@@ -54,10 +69,13 @@ fn decode(cfg: &Config, wav: &Path, turns: &[Turn]) -> Result<Vec<Reading>> {
         bail!("review failed: {}", stderr.lines().last().unwrap_or("worker exited"));
     }
     sent?;
-    let rows: Vec<Reading> = serde_json::from_slice(&output.stdout)?;
+    let mut rows: Vec<Reading> = serde_json::from_slice(&output.stdout)?;
     ensure!(!rows.is_empty(), "no bilingual speech detected");
     let mut end = 0.;
-    for r in &rows {
+    for r in &mut rows {
+        for other in &mut r.interruptions {
+            other.latin = crate::manglish::latin(&other.text);
+        }
         ensure!(r.line.start >= end && r.line.end > r.line.start && !r.line.text.trim().is_empty(),
                 "invalid review timestamps or empty text");
         end = r.line.end;
@@ -65,13 +83,13 @@ fn decode(cfg: &Config, wav: &Path, turns: &[Turn]) -> Result<Vec<Reading>> {
     Ok(rows)
 }
 
-pub fn run(cfg: &Config, wav: &Path, turns: &[Turn], enabled: bool) -> Review {
+pub fn run(cfg: &Config, wav: &Path, source: &Path, turns: &[Turn], enabled: bool, speakers: i32) -> Review {
     let status = if !enabled {
         "off"
     } else if !installed(cfg) {
         "missing"
     } else {
-        match decode(cfg, wav, turns) {
+        match decode(cfg, wav, source, turns, speakers) {
             Ok(rows) => return Review { status: "complete".into(), rows },
             Err(e) => { eprintln!("Using Whisper fallback: {e}"); "failed" }
         }
@@ -80,6 +98,18 @@ pub fn run(cfg: &Config, wav: &Path, turns: &[Turn], enabled: bool) -> Review {
 }
 
 impl Review {
+    pub fn overlap_notes(&self, script: &str) -> String {
+        let mut text = String::new();
+        for item in self.rows.iter().flat_map(|r| &r.interruptions) {
+            if text.is_empty() {
+                text.push_str("\n\n## Possible interruptions · verify against audio\n");
+            }
+            let phrase = if script == "manglish" { &item.latin } else { &item.text };
+            text.push_str(&format!("\n- [{}] {phrase}",crate::llm::ts(item.start)));
+        }
+        text
+    }
+
     pub fn lines(&self, original: &[Utterance]) -> Vec<Utterance> {
         if self.rows.is_empty() { return original.to_vec(); }
         self.rows.iter().map(|r| r.line.clone()).collect()

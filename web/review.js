@@ -45,7 +45,7 @@ function mountReview(session) {
       const matches = [];
       if (review) (tr.whisper || []).forEach((u,j) => {
         const mid = (u.start + u.end) / 2;
-        if (mid >= line.start && mid < line.end && u.speaker === line.speaker) {
+        if (mid >= line.start && mid < line.end && (review.engine || u.speaker === line.speaker)) {
           matches.push({...u, latin: tr.whisper_latin?.[j]});
         }
       });
@@ -77,8 +77,8 @@ function mountReview(session) {
       addVersion("Source", tr.utterances[i].text, line.text);
       if (!latin) addVersion("Manglish", tr.latin[i]);
       if (review) {
-        if (review.draft !== review.text) addVersion("First draft", review.draft, latin ? tr.draft_latin[i] : review.draft);
-        if (![review.text,review.draft].includes(review.strict)) addVersion("Strict review", review.strict);
+        if (review.draft !== review.text) addVersion(review.engine ? "Longer context" : "First draft", review.draft, latin ? tr.draft_latin[i] : review.draft);
+        if (![review.text,review.draft].includes(review.strict)) addVersion(review.engine ? "Short reply" : "Strict review", review.strict, latin ? tr.strict_latin?.[i] : review.strict);
         addVersion("Alternative", review.alternative, latin ? tr.alternate_latin[i] : review.alternative);
         if (matches.length) {
           const raw = matches.map(u => u.text).join(" ");
@@ -88,6 +88,25 @@ function mountReview(session) {
             addVersion("Whisper · " + range + " · Check timing", raw, candidate);
           }
         }
+      }
+      if (review?.flags?.length) {
+        const flag = document.createElement("div");
+        flag.className = "check-reading";
+        flag.textContent = review.flags.join(" · ");
+        row.querySelector("details").before(flag);
+      }
+      for (const other of review?.interruptions || []) {
+        const play = document.createElement("button");
+        play.className = "btn";
+        play.textContent = "▶ " + fmtTime(other.start) + " · Possible second voice · " +
+          (latin ? other.latin : other.text);
+        play.title = "Check this suggestion against the recording";
+        play.onclick = async () => {
+          stopAt = other.end;
+          player.currentTime = other.start;
+          try { await player.play(); } catch { $("#editStatus").textContent = "Audio unavailable"; }
+        };
+        row.querySelector("details").before(play);
       }
       if (/[ാ-ൗ][ാ-ൌ]|�/u.test(tr.utterances[i].text)) {
         row.querySelector("summary").prepend("Check spelling · ");
@@ -123,6 +142,36 @@ function mountReview(session) {
       row.querySelector(".save").onclick = () => save(field.value);
       row.querySelector(".restore").onclick = () => save(line.text);
       panel.append(row);
+    });
+    const risky = panel.querySelectorAll(".check-reading");
+    if (risky.length) {
+      const filter = document.createElement("button");
+      filter.className = "btn";
+      filter.setAttribute("aria-pressed","false");
+      filter.textContent = "Check " + risky.length + " passages";
+      filter.onclick = () => {
+        const active = filter.getAttribute("aria-pressed") === "false";
+        filter.setAttribute("aria-pressed", String(active));
+        filter.textContent = active ? "Show all lines" : "Check " + risky.length + " passages";
+        panel.querySelectorAll(".reading").forEach(r => r.hidden = active && !r.querySelector(".check-reading"));
+      };
+      panel.querySelector(".review-head").append(filter);
+    }
+    document.querySelectorAll("#tab-notes li").forEach(item=>{
+      const time = item.firstChild?.textContent.match(/^\[(\d+:\d+)\] Speaker (\d+) — /);
+      if (!time) return;
+      const line = tr.display.find(u=>fmtTime(u.start)===time[1] && u.speaker+1===Number(time[2]));
+      if (!line) return;
+      const link = document.createElement("button");
+      link.className = "note-seek";
+      link.textContent = "▶ " + time[1];
+      link.onclick = async () => {
+        stopAt = line.end;
+        player.currentTime = line.start;
+        try { await player.play(); } catch { link.textContent = "Audio unavailable"; }
+      };
+      item.firstChild.textContent = item.firstChild.textContent.slice(time[1].length+2);
+      item.prepend(link);
     });
   }
   render();

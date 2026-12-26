@@ -2,11 +2,17 @@
 name = "transcripx"
 version = "0.1.0"
 edition = "2021"
+default-run = "transcripx"
 description = "Offline conversation capture and readable notes"
 
 [[bin]]
 name = "transcripx"
 path = "src/main.rs"
+
+[[bin]]
+name = "transcripx-engine"
+path = "src/desktop_engine.rs"
+required-features = ["desktop"]
 
 [dependencies]
 anyhow = "1"
@@ -29,6 +35,7 @@ uuid = { version = "1", features = ["v4"] }
 whisper-rs = "0.16"
 
 [features]
+desktop = []
 default = []
 cuda = ["whisper-rs/cuda"]
 metal = ["whisper-rs/metal"]

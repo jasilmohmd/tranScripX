@@ -137,7 +137,7 @@ fn main() -> anyhow::Result<()> {
                 });
                 std::fs::write(p, serde_json::to_vec_pretty(&report)?)?;
             }
-            let speaker_count = res.turns.iter().map(|t| t.speaker).collect::<HashSet<_>>().len();
+            let speaker_count = res.utterances.iter().map(|t| t.speaker).collect::<HashSet<_>>().len();
             println!(
                 "Language: {} | Duration: {:.1}s | Speakers: {}",
                 res.language, res.duration, speaker_count

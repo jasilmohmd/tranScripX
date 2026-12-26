@@ -14,7 +14,7 @@ Double-click **tranScripX.cmd** here. The Tauri app starts its own Rust service 
 3. Saved edits update the local transcript and Markdown export. Restore original removes that line's edit. Notes reflect the first pass. Ask and translate use saved edits and require local Ollama. Check generated claims against playback.
 4. Recordings and transcripts are stored in `data/` by default. Deleting a conversation leaves separately exported files and the original import in place.
 
-The bilingual worker runs Gama, IndicConformer, Parakeet and Zipformer on the CPU. Full review can take longer than the recording. See [model provenance, limitations and tests](review/README.md). Accuracy on natural conversations still needs checked references.
+Full review uses Koyal, Gama, Parakeet and Zipformer on the CPU. It transcribes longer passages before assigning speakers and rechecks short replies. Use the flagged lines filter to review overlaps and uncertain readings. Stereo recordings may have separate interruption suggestions. Full review can take longer than the recording. See [model provenance, limitations and tests](review/README.md). Accuracy on natural conversations still needs checked references. Re-import older recordings to use the new models in a separate session.
 
 ### Rebuild on this Windows laptop
 
@@ -32,13 +32,13 @@ uv pip install --python .review-venv\Scripts\python.exe -r review\requirements.t
 
 ```powershell
 cd E:\Work\tranScripX
-.\.build\backend\release\transcripx.exe serve --port 8766
+.\.build\backend\release\transcripx-engine.exe serve --port 8766
 ```
 
 CLI transcription:
 
 ```powershell
-.\.build\backend\release\transcripx.exe transcribe meeting.wav --language ml --out notes.md --session-json data\private-session.json
+.\.build\backend\release\transcripx-engine.exe transcribe meeting.wav --language ml --out notes.md --session-json data\private-session.json
 ```
 
 ## The problem
@@ -70,7 +70,7 @@ flowchart LR
 
 1. **Consent-first capture** — the browser UI requires an explicit "everyone agrees" confirmation before recording, shows a fixed red RECORDING banner while the mic is live, and announces "Recording is starting."
 2. **Local pipeline** — the server converts audio with ffmpeg, transcribes with Whisper large-v3-turbo (token timestamps), diarizes with sherpa-onnx (pyannote segmentation + TitaNet speaker embeddings), and merges word timings with speaker turns.
-3. **Review and notes** — full review rechecks the audio. A deterministic transliterator renders Malayalam in Latin characters while retaining English. Local Qwen3 generates structured notes in sections. If unavailable, an extractive fallback produces notes.
+3. **Review and notes** — full review rechecks the audio. A deterministic transliterator renders Malayalam in Latin characters while retaining English. Notes quote timestamped lines from the first transcript. Local Qwen3 can select line numbers for highlights, decisions and actions. Without it, the app still extracts questions and highlights.
 4. **Output** — notes and transcript are stored in SQLite and exported as Markdown.
 
 ## Bill of materials

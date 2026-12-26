@@ -1,10 +1,14 @@
 # Local bilingual review
 
-The Windows worker runs once per recording, after Whisper and speaker separation. It reads 16 kHz mono PCM16, divides adjacent speakers at their midpoint, and looks for quiet intervals around five seconds inside each turn. It compares two nearby sections from the same speaker at a time. It returns a bilingual draft, Strict reading, Full phrases reading and optional alternative. The specialist models run on the CPU. Whisper uses CUDA when built with that feature. Closing the worker before generating notes frees model memory.
+The Windows worker runs once per recording. It reads 16 kHz mono PCM16, finds pauses in longer passages and decodes speech before assigning words to speakers. Parakeet and Zipformer check English passages. Koyal reads Malayalam, and Gama and English readings help check mixed words. TitaNet compares short voice samples to refine speaker changes. The worker rechecks short replies against longer readings and flags disagreements, possible overlaps and uncertain speakers. The specialist models run on the CPU. Whisper uses CUDA when built with that feature.
 
-The app uses the Full phrases result when available. Whisper stays available for comparison and is used if the worker fails or is unavailable. No model has established superior accuracy on spontaneous code switching here. A difference between readings is a reason to listen again. Short or very quiet sections may be missed. Overlapping speech is assigned to one speaker. Speaker numbers are estimates.
+For brief interruptions inside another speaker's turn, the worker can compare stereo channel differences with nearby solo speech in the first 20 minutes. It shows matching readings from several filters as separate replay suggestions. They can still be fragments of the main voice. The main transcript assigns one speaker at a time. Speaker numbers are estimates. Short or quiet sections can be missed.
+
+Without the Koyal directory, the worker uses the previous Vartha pipeline with IndicConformer and speaker-based cuts. Fast mode and Hindi use Whisper. Whisper also provides a fallback if the worker fails. Check the displayed status and replay uncertain audio before relying on the text.
 
 ## Provenance
+
+The local model setup uses [Koyal Malayalam 120M ONNX by Adalat AI](https://huggingface.co/adalat-ai/koyal-ml-120m-1.0-onnx), distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The full precision model files are unmodified.
 
 The decoder, reconciliation and regression files under `review/vartha/` are adapted from the local Vartha repository, `tools/live-test`, implementation `4a541dd` at documentation checkpoint `6970778`. Model paths support the tranScripX models directory. The custom Gama implementation uses PyTorch weights-only loading. It is not verified as equivalent to NeMo. The scoring conventions follow Vartha's `scripts/evaluation.py`.
 

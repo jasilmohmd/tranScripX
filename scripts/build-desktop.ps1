@@ -9,7 +9,7 @@ try {
     if (Test-Path "$cached\*win-x64-shared-MT-Release-lib.tar.bz2") {
         $env:SHERPA_ONNX_ARCHIVE_DIR = $cached
     }
-    & .\rust\build-cuda.bat
+    & .\rust\build-cuda.bat desktop
     if ($LASTEXITCODE) { throw "CUDA build failed" }
     & .\rust\build-cuda.bat test
     if ($LASTEXITCODE) { throw "CUDA tests failed" }

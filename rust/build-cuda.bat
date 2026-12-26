@@ -11,7 +11,11 @@ set CMAKE_GENERATOR_INSTANCE=
 set CMAKE_BUILD_PARALLEL_LEVEL=8
 cd /d "%~dp0"
 if "%1"=="test" (
-  cargo test --release --features cuda --locked
+  cargo test --release --features cuda,desktop --bin transcripx-engine --locked
 ) else (
-  cargo build --release --features cuda --locked
+  if "%1"=="desktop" (
+    cargo build --release --features cuda,desktop --bin transcripx-engine --locked
+  ) else (
+    cargo build --release --features cuda --locked
+  )
 )

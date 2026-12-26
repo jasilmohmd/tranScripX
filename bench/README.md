@@ -4,6 +4,8 @@ Measures Word Error Rate (WER) and Character Error Rate (CER) of the ASR backend
 
 ## Desktop pipeline
 
+New sessions label the readings `long_context`, `short_reply` and `reviewed`. The short reply stage keeps the longer reading on lines without a second pass. Older sessions use `draft`, `strict` and `full_phrases`. Separate interruption suggestions are excluded from scoring.
+
 Generate JSON with the Rust CLI using `--session-json data\private-session.json`. Score each original-script draft against the same independently checked bilingual transcript. Score Manglish separately against a checked Latin transliteration. Leave out speaker labels and timestamps. Keep these files local.
 
 ```powershell

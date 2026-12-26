@@ -25,3 +25,7 @@ class Accuracy(unittest.TestCase):
         self.assertEqual(scored["draft"]["wer"], 0.5)
         self.assertIsNone(score_session(session, "ഇന്ന് meeting")["manglish"]["wer"])
         self.assertIsNone(score_session(session)["whisper"]["wer"])
+        session["transcript"]["review"]["rows"][0]["engine"] = "Koyal"
+        new = score_session(session, "ഇന്ന് meeting")
+        self.assertEqual(new["long_context"]["wer"], 0.5)
+        self.assertEqual(new["reviewed"]["wer"], 0)

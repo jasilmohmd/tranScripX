@@ -26,6 +26,32 @@ pub fn latin(text: &str) -> String {
     let mut out = String::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
+        // Read consonant clusters as units. Letter-by-letter output doubles
+        // digraphs ("ngng", "chch") and loses voicing after nasal consonants.
+        if chars.peek() == Some(&'്') {
+            let next = chars.clone().nth(1);
+            let cluster = match (c, next) {
+                ('ങ', Some('ങ')) => Some("ng"),
+                ('ഞ', Some('ഞ')) => Some("nj"),
+                ('ണ', Some('ട')) | ('ന', Some('ദ')) => Some("nd"),
+                ('റ', Some('റ')) => Some("tt"),
+                ('ച', Some('ച')) => Some("ch"),
+                ('മ', Some('പ')) => Some("mb"),
+                ('ത', Some('ത')) => Some("th"),
+                _ => None,
+            };
+            if let Some(sound) = cluster {
+                chars.next();
+                chars.next();
+                out.push_str(sound);
+                if chars.next_if_eq(&'്').is_some() {
+                    if chars.peek().is_none_or(|c| !c.is_alphabetic()) { out.push('u'); }
+                } else if chars.peek().copied().and_then(vowel_mark).is_none() {
+                    out.push('a');
+                }
+                continue;
+            }
+        }
         if let Some(root) = consonant(c) {
             out.push_str(root);
             if chars.next_if_eq(&'്').is_some() {
@@ -69,4 +95,13 @@ fn mixed_text_keeps_english_terms_and_numbers() {
     assert_eq!(latin("ഞാൻ മലയാളം"), "njaan malayaalam");
     assert_eq!(latin("ക\u{d46}\u{d3e}"), "ko");
     assert_eq!(latin("കീു കിാ കെി"), "keeu kiaa kei");
+}
+
+#[test]
+fn common_clusters_and_questions() {
+    assert_eq!(latin("എങ്ങനെയാണ്?"), "enganeyaanu?");
+    assert_eq!(latin("കൊണ്ട് എന്തുകൊണ്ട്"), "kondu enthukondu");
+    assert_eq!(latin("കറങ്ങുന്നു"), "karangunnu");
+    assert_eq!(latin("ഏറ്റവും"), "ettavum");
+    assert_eq!(latin("പറഞ്ഞിട്ട് meeting 12"), "paranjittu meeting 12");
 }

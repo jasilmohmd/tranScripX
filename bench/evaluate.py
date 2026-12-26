@@ -91,8 +91,10 @@ def score_session(session, reference=None, manglish_reference=None):
             results[name] = {"wer": wer(ref, hypothesis), "cer": cer(ref, hypothesis)}
 
     compare("whisper", reference, " ".join(s["text"] for s in tr["segments"]))
-    for stage in ("draft", "strict", "text"):
-        compare("full_phrases" if stage == "text" else stage, reference,
+    labels = ("long_context", "short_reply", "reviewed") if any(
+        r.get("engine") for r in rows) else ("draft", "strict", "full_phrases")
+    for stage, label in zip(("draft", "strict", "text"), labels):
+        compare(label, reference,
                 " ".join(s[stage] for s in rows) if rows else None)
     cleaned = tr.get("cleaned", "")
     if session["options"].get("script") == "manglish" and cleaned:
