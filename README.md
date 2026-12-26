@@ -7,6 +7,8 @@ tranScripX turns a real-world discussion into a speaker-labelled transcript and 
 
 ## Windows desktop
 
+See the [Week 1 challenge review](CHALLENGE.md) for current evidence, remaining tests and the proposed organiser workflow.
+
 Double-click **tranScripX.cmd** here. The Tauri app starts its own Rust service on a free loopback port. Keep the project together. This workspace build does not include a standalone installer. A previously running browser server can still use the older code.
 
 1. Confirm consent and record or import a file. Full review and Latin Manglish are the defaults. Open the settings next to the title to change the script, speaker count or mode. Fast uses Whisper only.

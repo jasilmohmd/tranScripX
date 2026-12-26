@@ -155,6 +155,77 @@ def key(text):
     return re.sub(r"[^\wഀ-ൿ]", "", text.casefold())
 
 
+def echoed_term(previous, original, local, joint):
+    """Check a short reply repeating a loanword from the previous turn."""
+    context, short, mixed = original.split(), local.split(), joint.split()
+    if not context or not 3 <= len(mixed) <= 5 or not 3 <= len(short) <= 6:
+        return ""
+    if not re.fullmatch("[a-zA-Z]{4,}", mixed[0]):
+        return ""
+    phonetic = sound_key(mixed[0])
+    if len(phonetic) < 2 or any(sound_key(word) != phonetic for word in (context[0],short[0])):
+        return ""
+    # The bilingual recognizer must also agree on the rest of the reply.
+    if len(short) not in (len(mixed), len(mixed)+1):
+        return ""
+    if key(" ".join(mixed[1:])) != key(" ".join(short[1-len(mixed):])):
+        return ""
+    if any(re.search(r"\d|ല്ല|ഇല്ല|വേണ്ട|അരുത്|\?", v) for v in (original,local,joint)):
+        return ""
+    for term in re.findall("[A-Za-z]{4,}", previous):
+        if sound_key(term) == phonetic and SequenceMatcher(
+                None, term.lower(), mixed[0].lower()).ratio() >= .75:
+            return " ".join([term, *mixed[1:]])
+    return ""
+
+
+def restarted_phrase(row, following, clips):
+    """Recover only the part independently audible before a nested voice.
+
+    Two short decodes must agree, and the same speaker must audibly repeat
+    the final words in their next turn. Never copy words out of that turn.
+    """
+    if row["speaker"] != following["speaker"] or following["start"] - row["end"] > 3:
+        return ""
+    if len(clips) < 2 or not key(clips[0]) or key(clips[0]) != key(clips[1]):
+        return ""
+    words = clips[0].rstrip(".,?!… ").split()
+    if len(words) < 3 or re.findall(r"\d+", clips[0]) != re.findall(r"\d+", row["text"]):
+        return ""
+    if not key(row["text"]).startswith(key(" ".join(words[:-1]))):
+        return ""
+    # A following vowel can take the place of the final virama in a fused word.
+    if not key(row["draft"]).startswith(key(clips[0]).removesuffix("്")):
+        return ""
+    for n in range(2, min(4,len(words))+1):
+        tail = key(" ".join(words[-n:]))
+        if len(tail) >= 7 and key(following["text"]).startswith(tail):
+            return " ".join(words) + "…"
+    return ""
+
+
+def recheck_restarts(rows, samples, koyal):
+    for row, following in zip(rows,rows[1:]):
+        interruptions = row.get("interruptions", [])
+        if len(interruptions) != 1 or row["speaker"] != following["speaker"]:
+            continue
+        other = interruptions[0]
+        if row["end"] - other["end"] > .4 or other["start"] - row["start"] < .7:
+            continue
+        if not key(row["text"]).endswith(key(other["text"].split()[-1])):
+            continue
+        # The stereo replay includes 180 ms of context before the intrusion.
+        clips = []
+        for extra in (.10,.15):
+            end = other["start"] + .18 + extra
+            x = samples[int(row["start"]*RATE):int(end*RATE)]
+            clips.append(koyal.recognize(np.pad(x,(1600,4000))).text.strip())
+        candidate = restarted_phrase(row,following,clips)
+        if candidate:
+            row["text"] = candidate
+            row["flags"].append("Interrupted and repeated")
+
+
 def choose(context, local, joint, duration):
     if not local or (context and re.findall(r"\d+",context) != re.findall(r"\d+",local)):
         return context
@@ -218,13 +289,18 @@ def decode(model, koyal, samples, turns, requested=-1, source=None):
         if not reading:
             continue
         text = restore_switches(reading,joint,en) if not is_en else reading
+        echo = ""
+        if (not is_en and rows and rows[-1]["speaker"] != s.speaker
+                and s.start-rows[-1]["end"] < 1 and s.end-s.start < 2):
+            echo = echoed_term(rows[-1]["text"],original,local,joint)
+            text = echo or text
         alt = next((v for v in (joint,local) if v and key(v) not in {key(text),key(original)}), "")
         flags = []
         if s.overlap:
             flags.append("Overlapping voices")
         if s.unsure:
             flags.append("Check speaker")
-        if not is_en and (not original or (local and SequenceMatcher(
+        if not is_en and (echo or not original or (local and SequenceMatcher(
                 None,key(original),key(local),autojunk=False).ratio() < .65)):
             flags.append("Readings differ")
         start = max(left,s.start-.15)
@@ -241,6 +317,7 @@ def decode(model, koyal, samples, turns, requested=-1, source=None):
         from overlap import check_overlap
         try:
             check_overlap(source, turns, spans, rows, koyal)
+            recheck_restarts(rows, samples, koyal)
         except (OSError, ValueError, subprocess.SubprocessError):
             for row in rows:
                 if "Overlapping voices" in row["flags"]:

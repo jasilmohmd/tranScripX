@@ -2,7 +2,8 @@ import unittest
 import numpy as np
 
 from conversation import (Word, windows, attach, tokens, restore_switches, choose,
-                          english_agreement, flag_uncertain_endings)
+                          english_agreement, flag_uncertain_endings, echoed_term,
+                          restarted_phrase)
 from voices import RATE, Span, regions, split_regions, cluster
 from overlap import consensus, filtered
 
@@ -68,3 +69,23 @@ class ConversationTests(unittest.TestCase):
         x = np.random.default_rng(3).normal(size=RATE).astype(np.float32)
         for signal in filtered(np.stack([x,x],axis=1),(0.,.45),(.5,1),256):
             self.assertTrue(np.max(np.abs(signal)) < .0001)
+
+    def test_repeated_loanword_needs_context_and_agreement(self):
+        args = ("ടീം എന്ന്", "ടീം തന്നെ വരും", "team തന്നെ വരും")
+        self.assertEqual(echoed_term("our team", *args), "team തന്നെ വരും")
+        self.assertFalse(echoed_term("other group", *args))
+        self.assertFalse(echoed_term("our team", args[0], "ടീം വരില്ല", args[2]))
+        self.assertFalse(echoed_term("our team", args[0], "ടീം 5 തന്നെ വരും", args[2]))
+
+    def test_restart_needs_matching_audio_and_same_speaker(self):
+        row = dict(speaker=0, end=3, text="വരും നമ്മുടെ അല്ല", draft="വരും നമ്മുടെ നാട്ടിലല്ല")
+        following = dict(speaker=0, start=4, text="നമ്മുടെ നാട്ടിൽ എവിടെ")
+        clips = ["വരും നമ്മുടെ നാട്ടിൽ?", "വരും നമ്മുടെ നാട്ടിൽ"]
+        # A different draft ending alone is insufficient evidence.
+        self.assertFalse(restarted_phrase(row, following, clips))
+        row["draft"] = "വരും നമ്മുടെ നാട്ടിൽ അല്ല"
+        self.assertEqual(restarted_phrase(row, following, clips), "വരും നമ്മുടെ നാട്ടിൽ…")
+        self.assertFalse(restarted_phrase(row, following, [clips[0], "വരും"]))
+        self.assertFalse(restarted_phrase(row, dict(following,speaker=1), clips))
+        self.assertFalse(restarted_phrase(row, dict(following,start=10), clips))
+        self.assertFalse(restarted_phrase(row, dict(following,text="നാളെ മതി"), clips))
