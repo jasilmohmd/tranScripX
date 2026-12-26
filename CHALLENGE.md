@@ -2,7 +2,9 @@
 
 Reviewed 27 December 2026 against [Make with Makey, Capture the conversation](https://makerfaire.in/makewithmakey/challenges/1). The listed deadline is 20 January at 23:59 IST.
 
-## What to build
+## Approved scope
+
+The organiser workflow was approved on 27 December 2026. Continue from the [session handoff](HANDOFF.md). The walkthrough is a design reference. The evidence below describes the existing workspace build.
 
 Give a meetup organiser one Windows app that records a room with agreement, protects the audio and leaves a readable record for someone who missed the conversation. Keep recording and playback available before optional AI features are ready.
 
@@ -13,7 +15,7 @@ Give a meetup organiser one Windows app that records a room with agreement, prot
 | Organiser setup within five minutes | Untimed on a new machine. Speech files alone are about 4.5 GB before Python, optional Ollama and runtime libraries. | Time a new organiser from receiving the build through successful microphone capture. Record any download, setup and first-transcript times separately. |
 | Agreement and visible status | Checkbox, backend agreement check, spoken start cue and a red strip. The strip still says recording on pause. A host checkbox cannot establish that every participant agreed. | Have the host ask each participant. Check the status from the back of the room, including pause and resume. Verify cancellation and permission denial. |
 
-## Recommended build order
+## Approved build order
 
 1. **Package and verify first use.** Resolve redistribution rights for imported code and weights before sharing a build. See [provenance](review/README.md). Start with a preloaded offline kit for the venue. Bundle the local service, required DLLs, ffmpeg, speech runtime and approved models. Resolve files from the installed resources and store private data under the user's profile. Provide a CPU-compatible path and test without CUDA, developer tools or Ollama. Test with networking disconnected. A minimal installer that only records audio still needs a working offline way to produce a readable transcript.
 2. **Protect the recording.** Keep the organiser screen focused on selecting a microphone, checking levels without saving, and confirming agreement. Make import separate. Start a local session before recording, append numbered chunks and acknowledge disk writes. Finalise once, recover interrupted sessions and retain the original if transcription fails. Address microphone loss, low disk space, window close and retry. Test the recording and paused states independently.

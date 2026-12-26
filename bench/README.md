@@ -4,6 +4,10 @@ Measures Word Error Rate (WER) and Character Error Rate (CER) of the ASR backend
 
 ## Desktop pipeline
 
+Keep speech accuracy and recorder reliability separate. The private v3 listening comparison checks individual passages. The two-minute simulated capture test exercises recording, timing and export. Neither supplies an independent accuracy score or a real multi-speaker challenge demo. See the [handoff](../HANDOFF.md) for the saved evidence.
+
+For the next evaluation, save a fresh session JSON and a separately checked transcript from a different consented discussion. Keep them in ignored local folders. Compare the same audio, language and script settings across builds. Review speaker changes, interrupted turns and question endings by timestamp in addition to WER and CER. The text metrics do not measure speaker attribution.
+
 New sessions label the readings `long_context`, `short_reply` and `reviewed`. The short reply stage keeps the longer reading on lines without a second pass. Older sessions use `draft`, `strict` and `full_phrases`. Separate interruption suggestions are excluded from scoring.
 
 Generate JSON with the Rust CLI using `--session-json data\private-session.json`. Score each original-script draft against the same independently checked bilingual transcript. Score Manglish separately against a checked Latin transliteration. Leave out speaker labels and timestamps. Keep these files local.

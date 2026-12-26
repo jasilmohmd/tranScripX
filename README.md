@@ -3,16 +3,18 @@
 Challenge: Week 1 — Capture the conversation
 Team: Muhammed Jasil · City: Kerala
 
-tranScripX turns a real-world discussion into a speaker-labelled transcript and readable notes — **100% offline**, on your own laptop. No cloud, no API keys, no audio leaving the machine.
+tranScripX turns a discussion into a speaker-labelled transcript and readable notes on a Windows laptop. The local pipeline works offline once the required tools and models are installed.
+
+**Continuing development?** Start with [HANDOFF.md](HANDOFF.md) for the approved direction, current checkpoint and next task. The [challenge plan](CHALLENGE.md) lists the acceptance tests.
 
 ## Windows desktop
 
-See the [Week 1 challenge review](CHALLENGE.md) for current evidence, remaining tests and the proposed organiser workflow.
+The current build has a recording studio and editable transcripts. The approved setup, agreement, room and review screens are still a design walkthrough. A standalone installer and crash recovery are pending.
 
-Double-click **tranScripX.cmd** here. The Tauri app starts its own Rust service on a free loopback port. Keep the project together. This workspace build does not include a standalone installer. A previously running browser server can still use the older code.
+Double-click **tranScripX.cmd** here. The Tauri app starts its own Rust service on a free loopback port. Keep the project together. A previously running browser server can still use the older code.
 
 1. Confirm consent and record or import a file. Full review and Latin Manglish are the defaults. Open the settings next to the title to change the script, speaker count or mode. Fast uses Whisper only.
-2. Wait for processing to finish before closing the app. Use a timestamp to replay audio. Compare the source, alternatives and Whisper original before editing.
+2. Keep the window open until you stop and processing finishes. The recorder holds audio in memory until stop. During a pause the timer stops but the red banner still says recording. Use a timestamp to replay audio. Compare the source, alternatives and Whisper original before editing.
 3. Saved edits update the local transcript and Markdown export. Restore original removes that line's edit. Notes reflect the first pass. Ask and translate use saved edits and require local Ollama. Check generated claims against playback.
 4. Recordings and transcripts are stored in `data/` by default. Deleting a conversation leaves separately exported files and the original import in place.
 

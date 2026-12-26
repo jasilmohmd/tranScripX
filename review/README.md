@@ -6,6 +6,12 @@ For brief interruptions inside another speaker's turn, the worker can compare st
 
 Without the Koyal directory, the worker uses the previous Vartha pipeline with IndicConformer and speaker-based cuts. Fast mode and Hindi use Whisper. Whisper also provides a fallback if the worker fails. Check the displayed status and replay uncertain audio before relying on the text.
 
+## Current speech checkpoint
+
+The v3 worker checks a repeated English term against the previous speaker's spelling, the sounds in both Malayalam readings and the bilingual alternative. It can also recover an interrupted phrase when two shorter decodes agree, the longer reading supports the phrase and the same speaker repeats it shortly afterwards. It marks the cutoff with an ellipsis and leaves the second voice as a separate suggestion. These are review aids. An uncertain question ending stays flagged and is excluded from note selection.
+
+Re-import a recording to evaluate new worker changes. Existing sessions keep their original readings. Keep the previous results for comparison, listen to the flagged audio and check any change on another recording. See the [benchmark procedure](../bench/README.md) and [session handoff](../HANDOFF.md).
+
 ## Provenance
 
 The local model setup uses [Koyal Malayalam 120M ONNX by Adalat AI](https://huggingface.co/adalat-ai/koyal-ml-120m-1.0-onnx), distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The full precision model files are unmodified.
