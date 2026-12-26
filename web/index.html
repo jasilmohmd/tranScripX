@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>tranScripX — offline conversation notes</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="recBanner" class="rec-banner hidden">
+    <span class="rec-dot"></span> RECORDING — everyone in the room can see this and has agreed
+  </div>
+
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">tX</div>
+        <div>
+          <div class="brand-name">tranScripX</div>
+          <div class="brand-sub">offline conversation notes</div>
+        </div>
+      </div>
+
+      <button id="newBtn" class="btn primary block">＋ New recording</button>
+
+      <div class="side-label">Conversations</div>
+      <div id="sessionList" class="session-list"></div>
+
+      <div id="health" class="health"></div>
+    </aside>
+
+    <main class="main">
+      <section id="view-home" class="view">
+        <div class="hero">
+          <h1>Capture the conversation.</h1>
+          <p>Record a discussion, get a speaker-labelled transcript and readable notes. Everything runs on this laptop — no internet, no cloud.</p>
+        </div>
+
+        <div class="card recorder-card">
+          <div class="field">
+            <label for="title">Conversation title</label>
+            <input id="title" type="text" placeholder="e.g. Friday team sync" autocomplete="off" />
+          </div>
+
+          <div class="consent-box">
+            <label class="check">
+              <input id="consentCheck" type="checkbox" />
+              <span><strong>Everyone here knows this is being recorded and agrees.</strong> I have told everyone in the room that recording is starting.</span>
+            </label>
+            <div class="field inline">
+              <label for="speakerNames">Who is in the room? <span class="muted">(optional)</span></label>
+              <input id="speakerNames" type="text" placeholder="e.g. Jasil, Anu, Rahul" autocomplete="off" />
+            </div>
+          </div>
+
+          <details class="options">
+            <summary>Options</summary>
+            <div class="options-grid">
+              <div class="field">
+                <label for="language">Spoken language</label>
+                <select id="language">
+                  <option value="">Auto-detect</option>
+                  <option value="ml">Malayalam</option>
+                  <option value="en">English</option>
+                  <option value="hi">Hindi</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="script">Transcript script</label>
+                <select id="script">
+                  <option value="manglish">Manglish (Latin)</option>
+                  <option value="malayalam">Malayalam script</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="numSpeakers">Speakers</label>
+                <select id="numSpeakers">
+                  <option value="-1">Auto-detect</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="glossary">Names &amp; terms <span class="muted">(optional)</span></label>
+                <input id="glossary" type="text" placeholder="e.g. TinkerHub, Kochi, Pico" autocomplete="off" />
+              </div>
+            </div>
+          </details>
+
+          <div class="recorder">
+            <canvas id="wave" width="640" height="96"></canvas>
+            <div class="rec-row">
+              <button id="recBtn" class="rec-btn" title="Start recording" aria-label="Start recording"></button>
+              <div class="rec-meta">
+                <div id="timer" class="timer">00:00</div>
+                <div id="recStatus" class="rec-status">Ready to record</div>
+              </div>
+              <div class="rec-controls">
+                <button id="pauseBtn" class="btn hidden">Pause</button>
+                <button id="stopBtn" class="btn danger hidden">Stop &amp; transcribe</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="divider"><span>or</span></div>
+
+          <label class="upload">
+            <input id="fileInput" type="file" accept="audio/*,video/*" />
+            <span class="btn block">Upload an audio file (wav, mp3, m4a, webm…)</span>
+          </label>
+
+          <p class="privacy">Audio, transcripts and notes stay in <code>data/</code> on this machine. Nothing is sent anywhere.</p>
+        </div>
+      </section>
+
+      <section id="view-session" class="view hidden">
+        <div class="session-head">
+          <div>
+            <button id="backBtn" class="link-btn">← All conversations</button>
+            <h1 id="sTitle">—</h1>
+            <div id="sMeta" class="meta"></div>
+          </div>
+          <div class="session-actions">
+            <a id="exportBtn" class="btn" href="#" download>Export .md</a>
+            <button id="deleteBtn" class="btn danger-ghost">Delete</button>
+          </div>
+        </div>
+
+        <div id="processingCard" class="card processing hidden">
+          <div class="spinner"></div>
+          <div>
+            <div id="pStage" class="p-stage">Working…</div>
+            <div class="progress"><div id="pBar" class="progress-bar"></div></div>
+            <div id="pError" class="p-error"></div>
+          </div>
+        </div>
+
+        <div id="sessionBody" class="hidden">
+          <div class="tabs">
+            <button class="tab active" data-tab="notes">Notes</button>
+            <button class="tab" data-tab="transcript">Transcript</button>
+            <button class="tab" data-tab="raw">Raw ASR</button>
+          </div>
+          <div id="tab-notes" class="tab-panel card notes"></div>
+          <div id="tab-transcript" class="tab-panel card hidden"></div>
+          <div id="tab-raw" class="tab-panel card hidden"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
