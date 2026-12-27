@@ -71,7 +71,8 @@ async function main() {
     console.log("Duration",session.duration,"Speakers",session.speakers,"Rows",await page.locator(".reading").count());
     assert.ok(session.duration>=120);
     assert.ok(session.speakers>=2);
-    assert.match(await page.innerText(".review-head"), /Full bilingual/);
+    const hasReview = (await (await page.request.get(url+"/api/health")).json()).review;
+    assert.match(await page.innerText(".review-head"), hasReview ? /Full bilingual/ : /Whisper only/);
     const text = await (await page.request.get(url+await page.getAttribute("#exportBtn","href"))).text();
     assert.match(text,/library/i);
     assert.match(text,/\[0[2-9]:\d\d\] Speaker/);

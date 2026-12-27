@@ -22,7 +22,12 @@ fn main() {
                 cmd.current_dir(&resources).env("TRANSCRIPX_ROOT", &resources)
                     .env("TRANSCRIPX_PACKAGED", "1");
                 if std::env::var_os("TRANSCRIPX_DATA").is_none() {
-                    cmd.env("TRANSCRIPX_DATA", app.path().app_local_data_dir()?.join("sessions"));
+                    let folder = if resources.join("whisper-only").is_file() {
+                        "whisper-sessions"
+                    } else {
+                        "sessions"
+                    };
+                    cmd.env("TRANSCRIPX_DATA", app.path().app_local_data_dir()?.join(folder));
                 }
                 cmd
             } else {

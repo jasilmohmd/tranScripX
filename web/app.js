@@ -47,6 +47,12 @@ async function loadHealth() {
   const el = $("#health");
   try {
     const h = await api("/api/health");
+    if (!h.review) {
+      const review = $("#review");
+      review.value = "off";
+      review.querySelector('[value="full"]').disabled = true;
+      review.dispatchEvent(new Event("change"));
+    }
     const rows = [
       ["Transcription", h.asr.ready ? h.asr.device.toUpperCase() : "unavailable", h.asr.ready],
       ["Bilingual review", h.review ? "installed" : "not installed", h.review],
@@ -415,7 +421,7 @@ function bindEvents() {
   };
   function updateMode() {
     const hi = $("#language").value === "hi";
-    $("#review").disabled = hi;
+    $("#review").disabled = hi || $("#review").querySelector('[value="full"]').disabled;
     const mode = hi || $("#review").value === "off" ? "Whisper only" : "Full review";
     const speakers = $("#numSpeakers").value;
     $("#modeLabel").textContent = [mode, $("#script").value === "manglish" ? "Manglish" : "Malayalam",

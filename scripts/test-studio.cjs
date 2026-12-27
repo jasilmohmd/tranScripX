@@ -26,14 +26,15 @@ async function main() {
     await page.waitForSelector("#health .ok");
     await page.screenshot({path:path.join(root,".build/studio.png")});
     assert.equal(await page.locator("#script").inputValue(), "manglish");
-    assert.equal(await page.locator("#review").inputValue(), "full");
+    const hasReview = (await (await page.request.get(url+"/api/health")).json()).review;
+    assert.equal(await page.locator("#review").inputValue(), hasReview ? "full" : "off");
     await page.click("#recBtn");
     assert.match(await page.innerText("#recStatus"),/consent/i);
     await page.click("#importMode");
     assert.ok(await page.isHidden("#micSetup"));
     await page.check("#consentCheck");
     await page.fill("#title","Meetup planning");
-    if (!process.env.TEST_FULL) {
+    if (!process.env.TEST_FULL && hasReview) {
       await page.click("#modeLabel");
       await page.selectOption("#review","off");
     }

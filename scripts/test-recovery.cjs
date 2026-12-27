@@ -57,6 +57,7 @@ async function test() {
     page = await browser.newPage();
     await page.goto(url);
     await page.click(".session-item");
+    await page.waitForSelector("#retryBtn:text('Recover saved audio'):visible");
     assert.match(await page.innerText("#pStage"),/Unfinished/);
     await page.click("#retryBtn");
     await page.waitForSelector("#retryBtn:text('Retry transcription')");

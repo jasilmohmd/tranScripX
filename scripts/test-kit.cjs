@@ -9,6 +9,7 @@ const wait = require("node:timers/promises").setTimeout;
 
 async function test() {
   const kit = path.resolve(process.argv[2]);
+  const publicKit = fs.existsSync(path.join(kit,"resources","whisper-only"));
   assert.ok(!kit.startsWith(path.resolve(__dirname,"..")), "Use an external test copy");
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(),"tx-"));
   const fixture = path.join(scratch,"test.wav");
@@ -59,10 +60,20 @@ async function test() {
     await choose(process.env.TEST_DEVICE || "auto");
     const actual = (await get("/api/device")).device;
     await page.click("#settings button");
-    assert.ok(health.asr.ready && health.review && health.diarization && !health.llm.available);
+    assert.ok(health.asr.ready && health.review===!publicKit && health.diarization && !health.llm.available);
+    if(publicKit) {
+      assert.equal(await page.inputValue("#review"),"off");
+      assert.ok(await page.isDisabled("#review"));
+    }
     assert.deepEqual(await get("/api/sessions"),[]);
     const shot = name=>page.screenshot({path:path.join(__dirname,"../.build/kit-"+name+".png")});
     await shot("home");
+    await page.click("#checkMic");
+    await page.waitForSelector("#meterLabel:text('Not saved')");
+    await wait(1250);
+    await shot("mic");
+    await page.click("#checkMic");
+    assert.deepEqual(await get("/api/sessions"),[]);
     await page.check("#consentCheck");
     await page.fill("#title","Local meetup");
     await page.click("#recBtn");
@@ -87,7 +98,7 @@ async function test() {
     assert.equal(row.status,"done");
     const session = await get("/api/sessions/"+row.id);
     assert.equal(session.transcript.device,actual==="gpu" ? "NVIDIA GPU" : "CPU");
-    assert.equal(session.transcript.review.status,"complete");
+    assert.equal(session.transcript.review.status,publicKit ? "off":"complete");
     await page.click('[data-tab="notes"]');
     await shot("notes");
     await page.click(".note-seek");
@@ -106,7 +117,7 @@ async function test() {
     await page.waitForFunction(()=>document.querySelector("#tab-notes").textContent.includes("Updated excerpt"));
     const revised = await (await fetch(url+await page.getAttribute("#exportBtn","href"))).text();
     assert.equal(revised.match(/Updated excerpt/g).length,2);
-    console.log("PASS",session.transcript.device,"full review, settings, playback, edited notes and timed Markdown in",Date.now()-t,"ms");
+    console.log("PASS",session.transcript.device,publicKit?"Whisper":"full review","settings, playback, edited notes and timed Markdown in",Date.now()-t,"ms");
   } finally {
     if(browser) await browser.close();
     if(app.exitCode===null) {
