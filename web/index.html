@@ -8,56 +8,72 @@
   <link rel="stylesheet" href="/static/studio.css" />
 </head>
 <body>
-  <div id="recBanner" class="rec-banner hidden">
-    <span class="rec-dot"></span> RECORDING — everyone in the room can see this and has agreed
-  </div>
-
   <div id="app">
     <aside class="sidebar">
       <div class="brand">
           <div class="brand-mark"><svg width="27" height="27" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 13v6m6-11v16m6-21v26m6-19v12m6-8v4"/></svg></div>
         <div>
           <div class="brand-name">tranScripX</div>
-          <div class="brand-sub">offline conversation notes</div>
+          <div class="brand-sub">Private by default</div>
         </div>
       </div>
 
       <button id="newBtn" class="btn primary block">＋ New recording</button>
+      <button id="importMode" class="btn block"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 15v5h16v-5M12 3v12M7 10l5 5 5-5"/></svg> Import audio</button>
 
       <div class="side-label">Conversations</div>
       <div id="sessionList" class="session-list"></div>
 
       <div id="health" class="health"></div>
+      <button id="openSettings" class="btn block">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/>
+        </svg> Settings
+      </button>
     </aside>
+    <dialog id="settings" aria-labelledby="settingsTitle">
+      <form method="dialog"><h2 id="settingsTitle">Settings</h2><button class="btn" aria-label="Close settings">Done</button></form>
+      <fieldset>
+        <legend>Whisper transcription</legend>
+        <label><input type="radio" name="device" value="auto" />Automatic <small>Recommended</small></label>
+        <label><input type="radio" name="device" value="gpu" />NVIDIA GPU <small id="gpuStatus">CUDA</small></label>
+        <label><input type="radio" name="device" value="cpu" />CPU</label>
+      </fieldset>
+      <p id="deviceStatus" role="status"></p>
+      <p>Automatic tries the GPU first and switches to CPU if needed. Changes apply to the next transcription. Bilingual review runs on CPU.</p>
+    </dialog>
 
     <main class="main">
       <section id="view-home" class="view">
         <div class="hero">
-            <div class="eyebrow">Recording studio</div>
-            <h1>New conversation</h1>
-            <p>Speak Malayalam, English or a mix of both. Review the Manglish transcript alongside the audio.</p>
+          <div class="eyebrow">Studio</div>
+          <h1 id="setupTitle">New recording</h1>
+          <p id="setupHint">Record a conversation in Malayalam, English or both.</p>
         </div>
 
         <div class="card recorder-card">
+          <div id="micSetup">
+            <div class="mic-row">
+              <div class="field"><label for="microphone">Microphone</label>
+                <select id="microphone"><option value="">System default</option></select>
+              </div>
+              <button class="btn" id="checkMic">Test microphone</button>
+            </div>
+            <div class="meter-row"><canvas id="meter" width="620" height="14" aria-label="Input level"></canvas>
+              <span id="meterLabel">Test without saving</span></div>
+          </div>
           <div class="field">
             <label for="title">Conversation title</label>
             <input id="title" type="text" placeholder="e.g. Friday team sync" autocomplete="off" />
           </div>
 
-          <div class="consent-box">
-            <label class="check">
-              <input id="consentCheck" type="checkbox" />
-              <span><strong>Everyone here knows this is being recorded and agrees.</strong> I have told everyone in the room that recording is starting.</span>
-            </label>
-            <div class="field inline">
-              <label for="speakerNames">Who is in the room? <span class="muted">(optional)</span></label>
-              <input id="speakerNames" type="text" placeholder="e.g. Jasil, Anu, Rahul" autocomplete="off" />
-            </div>
-          </div>
-
           <details class="options">
             <summary id="modeLabel">Full review · Manglish · Auto-detect speakers</summary>
             <div class="options-grid">
+              <div class="field">
+                <label for="speakerNames">Participant names (optional)</label>
+                <input id="speakerNames" type="text" placeholder="Names to help recognition" autocomplete="off" />
+              </div>
               <div class="field">
                 <label for="review">Recognition</label>
                 <select id="review">
@@ -98,27 +114,33 @@
             </div>
           </details>
 
-          <div class="recorder">
-            <canvas id="wave" width="640" height="96"></canvas>
-            <div class="rec-row">
-              <button id="recBtn" class="rec-btn" title="Start recording" aria-label="Start recording"></button>
-              <div class="rec-meta">
-                <div id="timer" class="timer">00:00</div>
-                <div id="recStatus" class="rec-status">Ready to record</div>
-              </div>
-              <div class="rec-controls">
-                <button id="pauseBtn" class="btn hidden">Pause</button>
-                <button id="stopBtn" class="btn danger hidden">Stop &amp; transcribe</button>
-              </div>
-            </div>
+          <div class="consent-box">
+            <strong id="agreement">Before you record</strong>
+            <p>Audio and notes stay on this computer. Explain who will see them and ask each person for permission. Get separate permission before sharing.</p>
+            <label class="check"><input id="consentCheck" type="checkbox" />
+              <span id="consentText">I asked everyone and each person agreed to be recorded.</span>
+            </label>
           </div>
-
-          <label class="upload">
-            <input id="fileInput" type="file" accept="audio/*,video/*,.aac" />
-            <span class="btn block" tabindex="0" role="button" id="importBtn">↑ &nbsp; Import a recording</span>
-          </label>
-
-          <p class="privacy">Saved on this computer · AAC, MP3, WAV, WebM and more</p>
+          <div class="start-row">
+            <button id="recBtn" class="btn primary"><i></i>Start recording</button>
+            <label class="upload hidden">
+              <input id="fileInput" type="file" accept="audio/*,video/*,.aac" />
+              <span class="btn primary" tabindex="0" role="button" id="importBtn">Choose audio file</span>
+            </label>
+            <span id="recStatus" role="status"></span>
+          </div>
+        </div>
+      </section>
+      <section id="room" class="hidden">
+        <div id="recBanner" role="status" class="hidden">
+          <h1 id="roomStatus"></h1><div id="roomMl" lang="ml"></div>
+        </div>
+        <div id="timer">00:00</div>
+        <canvas id="wave" width="1000" height="112" aria-label="Microphone level"></canvas>
+        <div id="saveStatus"></div>
+        <div class="transport">
+          <button id="pauseBtn" class="btn">Pause</button>
+          <button id="stopBtn" class="btn">Stop &amp; save</button>
         </div>
       </section>
 
@@ -130,29 +152,33 @@
             <div id="sMeta" class="meta"></div>
           </div>
           <div class="session-actions">
+            <button id="printBtn" class="btn">Print</button>
             <a id="exportBtn" class="btn" href="#" download>Export .md</a>
             <button id="deleteBtn" class="btn danger-ghost">Delete</button>
           </div>
         </div>
 
+        <p id="notice" role="alert" hidden></p>
         <div id="processingCard" class="card processing hidden">
           <div class="spinner"></div>
           <div>
             <div id="pStage" class="p-stage">Working…</div>
             <div class="progress"><div id="pBar" class="progress-bar"></div></div>
             <div id="pError" class="p-error"></div>
+            <button id="retryBtn" class="btn hidden">Retry</button>
           </div>
         </div>
 
+        <audio id="player" controls preload="metadata"></audio>
         <div id="sessionBody" class="hidden">
-          <audio id="player" controls preload="metadata"></audio>
           <div class="tabs">
-            <button class="tab active" data-tab="transcript">Transcript</button>
-            <button class="tab" data-tab="notes">Notes</button>
-            <button class="tab" data-tab="explore">Ask &amp; translate</button>
-            <button class="tab" data-tab="raw">Whisper original</button>
+            <button class="tab active" data-tab="notes">Notes</button>
+            <button class="tab" data-tab="transcript">Transcript</button>
+            <button class="tab hidden" data-tab="explore">Ask &amp; translate</button>
+            <button class="tab hidden" data-tab="raw">Whisper original</button>
+            <button class="link-btn" id="tools" aria-expanded="false">More tools</button>
           </div>
-          <div id="tab-notes" class="tab-panel card notes hidden"></div>
+          <div id="tab-notes" class="tab-panel card notes"></div>
           <div id="tab-explore" class="tab-panel card hidden">
             <form id="ask" class="field">
               <label for="question">Ask about this conversation</label>
@@ -165,7 +191,7 @@
             <p class="muted">Check generated answers and translations against the audio.</p>
             <div class="txt" id="answer" style="white-space:pre-wrap" role="status"></div>
           </div>
-          <div id="tab-transcript" class="tab-panel card"></div>
+          <div id="tab-transcript" class="tab-panel card hidden"></div>
           <div id="tab-raw" class="tab-panel card hidden"></div>
         </div>
       </section>
@@ -173,6 +199,7 @@
   </div>
 
   <script src="/static/review.js"></script>
+  <script src="/static/record.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

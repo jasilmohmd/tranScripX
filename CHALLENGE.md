@@ -4,16 +4,16 @@ Reviewed 27 December 2026 against [Make with Makey, Capture the conversation](ht
 
 ## Approved scope
 
-The organiser workflow was approved on 27 December 2026. Continue from the [session handoff](HANDOFF.md). The walkthrough is a design reference. The evidence below describes the existing workspace build.
+The organiser workflow was approved on 27 December 2026. Continue from the [session handoff](HANDOFF.md). The walkthrough is a design reference. The evidence below covers the workspace and the private Windows kit.
 
 Give a meetup organiser one Windows app that records a room with agreement, protects the audio and leaves a readable record for someone who missed the conversation. Keep recording and playback available before optional AI features are ready.
 
 | Challenge requirement | Evidence in the current build | Remaining test |
 | --- | --- | --- |
 | Real conversation with several voices, at least two minutes, readable output | The short private sample exercises mixed Malayalam and English. A simulated microphone recorded 124.2 seconds in Edge with two repeating synthetic speakers, 41 rows and a timed export. | Record a consenting group for 3–5 minutes in a real room. Have an absent reader describe what was discussed and verify two points by replay. |
-| Finished installable product | Tauri launches a local service. Bundling is off. The current launcher requires this workspace. | Install and run on a clean Windows PC without a developer terminal or preinstalled speech tools. |
-| Organiser setup within five minutes | Untimed on a new machine. Speech files alone are about 4.5 GB before Python, optional Ollama and runtime libraries. | Time a new organiser from receiving the build through successful microphone capture. Record any download, setup and first-transcript times separately. |
-| Agreement and visible status | Checkbox, backend agreement check, spoken start cue and a red strip. The strip still says recording on pause. A host checkbox cannot establish that every participant agreed. | Have the host ask each participant. Check the status from the back of the room, including pause and resume. Verify cancellation and permission denial. |
+| Finished installable product | The private first-install script copied the kit outside the repo. WebView2 ran the adjacent service using separate test data. Local CPU and NVIDIA CUDA both produced transcripts, playback and edited Markdown without Ollama. | Install and run on a clean Windows PC without a developer terminal or preinstalled speech tools. |
+| Organiser setup within five minutes | The staged kit is 5.67 GiB. Automated starts on this development laptop do not measure first use by an organiser. | Time a new organiser from receiving the build through successful microphone capture. Record any download, setup and first-transcript times separately. |
+| Agreement and visible status | The unsaved microphone test, agreement gate and bilingual room view are implemented. Edge checked paused text and timer, resume and hidden controls. A checkbox cannot establish individual consent. | Have the host ask each participant. Check the status from the back of the room, including pause and resume. Verify cancellation and permission denial. |
 
 ## Approved build order
 
@@ -24,9 +24,9 @@ Give a meetup organiser one Windows app that records a room with agreement, prot
 
 ## Implementation checks
 
-- [Desktop](desktop/src/main.rs) finds a workspace-relative service and [Tauri configuration](desktop/tauri.conf.json) disables bundling. [Runtime configuration](rust/src/config.rs) defaults to project data and model folders. [Audio conversion](rust/src/audio.rs) expects ffmpeg on PATH. [Review](rust/src/review.rs) starts a Python worker from the local virtual environment. The current Windows build targets CUDA.
-- [Recorder](web/app.js) accumulates MediaRecorder blobs in memory until stop. It collects consent details at upload. A crash before upload can lose a session. [Server](rust/src/server.rs) buffers a multipart request with a 256 MiB limit. Switching to durable chunks requires a matching API and recovery tests.
-- [Transcript review](web/review.js) offers playback, alternatives and editing. The saved edits appear in transcript exports. Notes are first-pass excerpts and may still contain the earlier wording. Speaker names typed at setup are consent metadata, without a verified mapping to numbered voices.
+- [Desktop](desktop/src/main.rs) uses adjacent resources in the [staged kit](scripts/stage-private.ps1). The workspace still has its own launcher. Automatic chose CUDA on the RTX 3060 and CPU with CUDA hidden. [Settings tests](scripts/test-device.cjs) cover persistence and switching. Check the default installation path, shortcut, disconnected use and driver-free startup on a clean PC. WebView2 and AVX2 remain prerequisites.
+- [Recorder](web/record.js) and [storage](rust/src/capture.rs) persist ordered chunks before acknowledgement. [Recovery tests](scripts/test-recovery.cjs) cover a killed service, retained audio, replay and retry without Whisper, and simulated permission, space and microphone failures. An early native trial stopped unexpectedly after 12.18 seconds. Later runs passed. Verify hardware unplug, disk exhaustion and closing the actual window.
+- [Review](web/review.js) opens on time-linked notes. Manual speaker names and edits update matching excerpts and Markdown. The [studio test](scripts/test-studio.cjs) generated a print PDF. Check physical print and names with real speakers.
 - The [speech worker](review/conversation.py) now checks repeated English words across neighbouring turns and rechecks interrupted restarts. Short samples do not establish a general accuracy rate. The synthetic microphone test had a deliberate pause mid-sentence and confused “hall” with “haul” in two repetitions. Evaluate a separate, consented mixed-language recording before changing defaults again.
 
 ## Stretch features and demonstration

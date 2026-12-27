@@ -48,16 +48,43 @@ async function loadHealth() {
   try {
     const h = await api("/api/health");
     const rows = [
-      ["Whisper", h.asr.ready ? h.asr.device.toUpperCase() : "unavailable", h.asr.ready],
+      ["Transcription", h.asr.ready ? h.asr.device.toUpperCase() : "unavailable", h.asr.ready],
       ["Bilingual review", h.review ? "installed" : "not installed", h.review],
       ["Speakers", h.diarization ? "ready" : "not installed", h.diarization],
-      ["Local notes", h.llm.available && h.llm.has_model ? h.llm.model.split("-")[0] : "extractive", h.llm.available && h.llm.has_model],
+      ["Local notes", h.llm.available && h.llm.has_model ? h.llm.model.split("-")[0] : "Excerpts", true],
     ];
     el.innerHTML = rows
       .map(([k, v, ok]) => `<div class="h-row"><span>${esc(k)}</span><span class="${ok ? "ok" : "off"}">${esc(v)}</span></div>`)
       .join("");
+    refreshDevice();
   } catch (e) {
     el.innerHTML = `<div class="h-row"><span>Backend</span><span class="off">unreachable</span></div>`;
+  }
+}
+
+let deviceTimer, requestVersion = 0;
+async function refreshDevice(preference) {
+  clearTimeout(deviceTimer);
+  const version = ++requestVersion;
+  const inputs = $$('input[name="device"]');
+  try {
+    if (preference) inputs.forEach(el=>el.disabled=true);
+    const info = await (preference ? postJSON("/api/device",preference) : api("/api/device"));
+    if (version!==requestVersion) return;
+    inputs.forEach(el=>{
+      el.checked=el.value===info.preference;
+      el.disabled=el.value==="gpu" && info.gpu===false;
+    });
+    const label = {cpu:"CPU",gpu:"NVIDIA GPU",checking:"Checking…",unavailable:"Unavailable"}[info.device];
+    const cell = $("#health .h-row span:last-child");
+    if (cell) cell.textContent = label;
+    $("#gpuStatus").textContent = info.gpu===false ? "Unavailable" : info.gpu ? "CUDA ready" : "CUDA";
+    $("#deviceStatus").textContent = info.device==="checking" ? "Checking GPU support…" :
+      info.device==="unavailable" ? "GPU unavailable. Select Automatic or CPU." : "Selected for transcription · "+label;
+    if (info.device==="checking") deviceTimer=setTimeout(()=>refreshDevice(),500);
+  } catch {
+    inputs.forEach(el=>el.disabled=false);
+    $("#deviceStatus").textContent="Could not load or save the device setting.";
   }
 }
 
@@ -80,7 +107,7 @@ function renderSessionList() {
   el.innerHTML = state.sessions
     .map((s) => {
       const dur = s.duration ? fmtTime(s.duration) : "";
-      const bits = [fmtDate(s.created_at), dur].filter(Boolean).join(" · ");
+      const bits = [fmtDate(s.created_at), dur, s.status==="capturing" ? "Recover" : s.status==="error" ? "Retry" : ""].filter(Boolean).join(" · ");
       return `<button class="session-item ${s.id === state.currentId ? "active" : ""}" data-id="${s.id}">
         <span class="si-title">${esc(s.title)}</span>
         <span class="si-meta"><span class="dot ${esc(s.status)}"></span>${esc(bits)}</span>
@@ -92,7 +119,8 @@ function renderSessionList() {
 
 /* ---------------- views ---------------- */
 function showHome() {
-  if (state.rec) return;
+  if (state.rec || opening) return;
+  endPreview();
   resetAudio();
   stopPolling();
   state.currentId = null;
@@ -102,9 +130,11 @@ function showHome() {
 }
 
 async function openSession(id) {
-  if (state.rec) return;
+  if (state.rec || opening) return;
+  endPreview();
+  $("#notice").hidden = true;
   resetAudio();
-  $('.tab[data-tab="transcript"]').click();
+  $('.tab[data-tab="notes"]').click();
   stopPolling();
   state.currentId = id;
   $("#question").value = $("#answer").textContent = "";
@@ -130,6 +160,12 @@ async function refreshSession(id) {
     return;
   }
   if (state.currentId !== id) return;
+  const summary = state.sessions.find(row=>row.id===id);
+  if (summary && (summary.status!==s.status || summary.duration!==s.duration)) {
+    summary.status=s.status;
+    summary.duration=s.duration;
+    renderSessionList();
+  }
   renderSession(s);
   if (s.status === "queued" || s.status === "processing") {
     state.pollTimer = setTimeout(() => refreshSession(id), 1500);
@@ -140,6 +176,7 @@ function renderSession(s) {
   $("#sTitle").textContent = s.title;
   const chips = [];
   if (s.duration) chips.push(fmtTime(s.duration));
+  if (s.transcript?.device) chips.push(s.transcript.device);
   if (s.language) chips.push(`lang: ${s.language}`);
   if (s.speakers) chips.push(`${s.speakers} speaker${s.speakers > 1 ? "s" : ""}`);
   chips.push(fmtDate(s.created_at));
@@ -148,21 +185,43 @@ function renderSession(s) {
 
   const proc = $("#processingCard");
   const body = $("#sessionBody");
-  if (s.status === "queued" || s.status === "processing") {
+  const pending = ["queued","processing"].includes(s.status);
+  const recover = s.status==="capturing";
+  const retry = $("#retryBtn");
+  for (const el of [$("#exportBtn"),$("#printBtn")]) el.classList.toggle("hidden",s.status!=="done");
+  $("#deleteBtn").disabled = pending;
+  $("#pBar").style.background = "";
+  $("#pError").textContent = "";
+  $(".spinner").classList.toggle("hidden",!pending);
+  $(".progress").classList.toggle("hidden",!pending);
+  retry.classList.add("hidden");
+  if (s.playable && !$("#player").getAttribute("src")) {
+    $("#player").src = "/api/sessions/"+s.id+"/audio";
+    $("#player").hidden = false;
+  }
+  if (recover || s.status==="error") {
+    proc.classList.remove("hidden");
+    body.classList.add("hidden");
+    $("#pStage").textContent = recover ? "Unfinished recording" : "Transcription stopped";
+    $("#pError").textContent = recover ? (s.chunks ? "Recover the audio saved before the interruption. The last seconds may be missing." : "No audio reached disk.") : s.error;
+    retry.classList.toggle("hidden",recover && !s.chunks);
+    retry.disabled = false;
+    retry.textContent = recover ? "Recover saved audio" : "Retry transcription";
+    retry.onclick = async ()=>{
+      retry.disabled = true;
+      try {
+        await postJSON("/api/sessions/"+s.id+(recover?"/finish":"/retry"),{chunks:s.chunks});
+        if (state.currentId===s.id) await openSession(s.id);
+      } catch(e) { $("#pError").textContent=e.message; retry.disabled=false; }
+    };
+    return;
+  }
+  if (pending) {
     proc.classList.remove("hidden");
     body.classList.add("hidden");
     $("#pStage").textContent = s.stage || "Working…";
     $("#pBar").style.width = `${Math.round((s.progress || 0) * 100)}%`;
     $("#pError").textContent = "";
-    return;
-  }
-  if (s.status === "error") {
-    proc.classList.remove("hidden");
-    body.classList.add("hidden");
-    $("#pStage").textContent = "Something went wrong";
-    $("#pBar").style.width = "100%";
-    $("#pBar").style.background = "var(--accent)";
-    $("#pError").textContent = s.error || "Unknown error";
     return;
   }
 
@@ -279,180 +338,6 @@ function bindTabs() {
   });
 }
 
-/* ---------------- recorder ---------------- */
-function pickMime() {
-  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
-  for (const c of candidates) {
-    if (window.MediaRecorder && MediaRecorder.isTypeSupported(c)) return c;
-  }
-  return "";
-}
-
-function drawIdleWave() {
-  const canvas = $("#wave");
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#95ecc4";
-  for (let i = 0; i < 106; i++) {
-    const envelope = Math.sin(Math.PI * i / 106) ** 2;
-    const h = 3 + envelope * (8 + 58 * Math.abs(Math.sin(i * 1.3) * Math.cos(i * .18)));
-    ctx.beginPath();
-    ctx.roundRect(i * 6 + 3, (96 - h) / 2, 3, h, 2);
-    ctx.fill();
-  }
-}
-
-function drawWave(analyser) {
-  const canvas = $("#wave");
-  const ctx = canvas.getContext("2d");
-  const data = new Uint8Array(analyser.frequencyBinCount);
-  const loop = () => {
-    if (!state.rec || state.rec.stopped) return;
-    analyser.getByteFrequencyData(data);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const bars = 64;
-    const step = Math.floor(data.length / bars);
-    const bw = canvas.width / bars;
-    ctx.fillStyle = "#95ecc4";
-    for (let i = 0; i < bars; i++) {
-      let v = 0;
-      for (let j = 0; j < step; j++) v = Math.max(v, data[i * step + j]);
-      const h = Math.max(3, (v / 255) * canvas.height * 0.9);
-      ctx.fillRect(i * bw + 2, (canvas.height - h) / 2, bw - 4, h);
-    }
-    state.rec.raf = requestAnimationFrame(loop);
-  };
-  loop();
-}
-
-function updateTimer() {
-  if (!state.rec) return;
-  const now = performance.now();
-  const elapsed = state.rec.elapsed + (state.rec.paused ? 0 : now - state.rec.resumedAt);
-  $("#timer").textContent = fmtTime(elapsed / 1000);
-}
-
-async function startRecording() {
-  if (!$("#consentCheck").checked) {
-    const box = $(".consent-box");
-    box.style.outline = "2px solid var(--accent)";
-    box.scrollIntoView({ behavior: "smooth", block: "center" });
-    setTimeout(() => (box.style.outline = ""), 1600);
-    $("#recStatus").textContent = "Tick the consent box first — everyone must agree.";
-    return;
-  }
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  } catch (e) {
-    $("#recStatus").textContent = "Microphone permission denied.";
-    return;
-  }
-
-  const mime = pickMime();
-  const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-  const chunks = [];
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size) chunks.push(e.data);
-  };
-  recorder.onstop = () => {
-    const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-    const ext = (recorder.mimeType || "").includes("mp4") ? "m4a" : (recorder.mimeType || "").includes("ogg") ? "ogg" : "webm";
-    cleanupRecorder();
-    uploadAudio(blob, `recording.${ext}`);
-  };
-
-  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  const source = audioCtx.createMediaStreamSource(stream);
-  const analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 512;
-  source.connect(analyser);
-
-  state.rec = {
-    stream,
-    recorder,
-    audioCtx,
-    analyser,
-    elapsed: 0,
-    resumedAt: performance.now(),
-    paused: false,
-    stopped: false,
-    timer: setInterval(updateTimer, 250),
-    raf: null,
-  };
-
-  recorder.start(1000);
-  drawWave(analyser);
-
-  $("#recBtn").classList.add("recording");
-  $("#recBtn").disabled = true;
-  $("#pauseBtn").classList.remove("hidden");
-  $("#stopBtn").classList.remove("hidden");
-  $("#pauseBtn").textContent = "Pause";
-  $("#recStatus").textContent = "Recording…";
-  $("#recBanner").classList.remove("hidden");
-  $("#timer").textContent = "00:00";
-
-  try {
-    if (window.speechSynthesis) {
-      const u = new SpeechSynthesisUtterance("Recording is starting.");
-      u.rate = 1;
-      window.speechSynthesis.speak(u);
-    }
-  } catch (_) {}
-}
-
-function togglePause() {
-  const r = state.rec;
-  if (!r) return;
-  if (!r.paused) {
-    r.recorder.pause();
-    r.elapsed += performance.now() - r.resumedAt;
-    r.paused = true;
-    $("#pauseBtn").textContent = "Resume";
-    $("#recStatus").textContent = "Paused";
-  } else {
-    r.recorder.resume();
-    r.resumedAt = performance.now();
-    r.paused = false;
-    $("#pauseBtn").textContent = "Pause";
-    $("#recStatus").textContent = "Recording…";
-  }
-}
-
-function stopRecording() {
-  const r = state.rec;
-  if (!r) return;
-  r.stopped = true;
-  if (!r.paused) r.elapsed += performance.now() - r.resumedAt;
-  try {
-    if (r.recorder.state !== "inactive") r.recorder.stop();
-  } catch (_) {
-    cleanupRecorder();
-  }
-}
-
-function cleanupRecorder() {
-  const r = state.rec;
-  if (!r) return;
-  clearInterval(r.timer);
-  if (r.raf) cancelAnimationFrame(r.raf);
-  try {
-    r.stream.getTracks().forEach((t) => t.stop());
-  } catch (_) {}
-  try {
-    r.audioCtx.close();
-  } catch (_) {}
-  state.rec = null;
-  $("#recBtn").classList.remove("recording");
-  $("#recBtn").disabled = false;
-  $("#pauseBtn").classList.add("hidden");
-  $("#stopBtn").classList.add("hidden");
-  $("#recBanner").classList.add("hidden");
-  $("#recStatus").textContent = "Ready to record";
-  drawIdleWave();
-}
-
 /* ---------------- upload ---------------- */
 function collectOptions() {
   const names = $("#speakerNames").value.trim();
@@ -490,6 +375,7 @@ async function uploadAudio(blob, filename) {
     $("#speakerNames").value = "";
     await loadSessions();
     await openSession(id);
+    $("#recStatus").textContent = "";
   } catch (e) {
     $("#recStatus").textContent = `Upload failed: ${e.message}`;
   }
@@ -497,6 +383,12 @@ async function uploadAudio(blob, filename) {
 
 /* ---------------- events ---------------- */
 function bindEvents() {
+  $("#openSettings").onclick = ()=>{
+    endPreview();
+    $("#settings").showModal();
+    refreshDevice();
+  };
+  for (const input of $$('input[name="device"]')) input.onchange=()=>refreshDevice(input.value);
   async function explore(question) {
     const id = state.currentId;
     const output = $("#answer");
@@ -531,10 +423,18 @@ function bindEvents() {
   }
   $$(".options select").forEach(el => el.addEventListener("change", updateMode));
   updateMode();
-  $("#newBtn").addEventListener("click", () => {
-    showHome();
-    $("#title").focus();
-  });
+  $("#newBtn").onclick = ()=>setMode(false);
+  $("#importMode").onclick = ()=>setMode(true);
+  $("#checkMic").onclick = testMic;
+  $("#microphone").onchange = endPreview;
+  $("#printBtn").onclick = ()=>window.print();
+  $("#tools").onclick = ()=>{
+    const more = $("#tools").getAttribute("aria-expanded")==="false";
+    $("#tools").setAttribute("aria-expanded",String(more));
+    $("#tools").textContent = more ? "Fewer tools" : "More tools";
+    if (!more && $(".tab.active").matches('[data-tab="raw"],[data-tab="explore"]')) $('.tab[data-tab="notes"]').click();
+    for (const tab of $$('.tab[data-tab="raw"],.tab[data-tab="explore"]')) tab.classList.toggle("hidden",!more);
+  };
   $("#backBtn").addEventListener("click", showHome);
   $("#recBtn").addEventListener("click", startRecording);
   $("#pauseBtn").addEventListener("click", togglePause);
@@ -561,14 +461,16 @@ function bindEvents() {
     if (!confirm("Delete this conversation, its audio and notes?")) return;
     try {
       await api(`/api/sessions/${state.currentId}`, { method: "DELETE" });
-    } catch (_) {}
+    } catch (e) { $("#notice").hidden=false; $("#notice").textContent=e.message; return; }
     await loadSessions();
     showHome();
   });
 }
 
 /* ---------------- boot ---------------- */
-drawIdleWave();
+levels();
+microphones();
+navigator.mediaDevices?.addEventListener("devicechange",microphones);
 bindTabs();
 bindEvents();
 loadHealth();

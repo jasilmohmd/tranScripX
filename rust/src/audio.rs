@@ -3,11 +3,11 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 
-pub fn convert_to_wav(src: &Path, dst: &Path) -> Result<()> {
+pub fn convert_to_wav(ffmpeg: &Path, src: &Path, dst: &Path) -> Result<()> {
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut command = Command::new("ffmpeg");
+    let mut command = Command::new(ffmpeg);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -15,6 +15,7 @@ pub fn convert_to_wav(src: &Path, dst: &Path) -> Result<()> {
     }
     let output = command
         .arg("-y")
+        .args(["-protocol_whitelist", "file,pipe"])
         .arg("-i")
         .arg(src)
         .args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
@@ -23,7 +24,7 @@ pub fn convert_to_wav(src: &Path, dst: &Path) -> Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
-        .context("failed to run ffmpeg (is it installed and on PATH?)")?;
+        .with_context(|| format!("failed to run {}", ffmpeg.display()))?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
         bail!("ffmpeg failed: {}", err.chars().rev().take(400).collect::<String>().chars().rev().collect::<String>());

@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug)]
 pub struct Config {
+    pub packaged: bool,
+    pub ffmpeg: PathBuf,
     pub root: PathBuf,
     pub data_dir: PathBuf,
     pub models_dir: PathBuf,
@@ -17,6 +19,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Self {
+        let packaged = std::env::var_os("TRANSCRIPX_PACKAGED").is_some();
         let root = if let Ok(r) = std::env::var("TRANSCRIPX_ROOT") {
             PathBuf::from(r)
         } else {
@@ -56,7 +59,7 @@ impl Config {
         let ollama_url = std::env::var("OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
         let ollama_model = std::env::var("TRANSCRIPX_LLM")
             .unwrap_or_else(|_| "qwen3:4b-instruct-2507-q4_K_M".into());
-        let llm_enabled = std::env::var("TRANSCRIPX_LLM_ENABLED").map(|v| v != "0").unwrap_or(true);
+        let llm_enabled = std::env::var("TRANSCRIPX_LLM_ENABLED").map(|v| v != "0").unwrap_or(!packaged);
 
         let threads = std::env::var("TRANSCRIPX_THREADS")
             .ok()
@@ -74,6 +77,8 @@ impl Config {
             .unwrap_or(8765);
 
         Self {
+            packaged,
+            ffmpeg: if packaged { root.join("ffmpeg.exe") } else { "ffmpeg".into() },
             root,
             data_dir,
             models_dir,

@@ -10,6 +10,14 @@ set VSINSTALLDIR=
 set CMAKE_GENERATOR_INSTANCE=
 set CMAKE_BUILD_PARALLEL_LEVEL=8
 cd /d "%~dp0"
+if "%1"=="cpu" (
+  cargo build --release --features desktop --bin transcripx-engine --locked
+  exit /b
+)
+if "%1"=="cpu-test" (
+  cargo test --release --features desktop --bin transcripx-engine --locked
+  exit /b
+)
 if "%1"=="test" (
   cargo test --release --features cuda,desktop --bin transcripx-engine --locked
 ) else (

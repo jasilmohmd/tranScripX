@@ -4,21 +4,24 @@ Updated 27 December 2026 · Windows · `E:\Work\tranScripX` · branch `main`
 
 ## Resume here
 
-The user approved the organiser workflow and priorities in [CHALLENGE.md](CHALLENGE.md). Proceed with implementation on resume. This handoff covers the existing build and approved work. The redesign has not shipped.
+The approved organiser workflow is implemented locally. The user also asked for a monochrome glass interface, automatic GPU preference and a manual switch. **Next checkpoint — validate first use on clean Windows and a real room recording.** The private kit is for this laptop only until the [provenance and redistribution review](review/README.md#provenance) is resolved. No publishing or external transfer is authorised.
 
-**First task — make a private Windows build run outside the repo.** Start with the launcher and resource paths. Prepare the files under `.build`, then copy the staged bundle to a fresh folder under the Windows temporary directory outside the repo. Give it separate writable test data and launch from an unrelated working directory. This prevents parent-folder discovery from silently using the workspace service. Verify the packaged service, microphone UI, offline transcription, playback and export. Record which dependencies still come from the development machine. A successful run on this laptop leaves the clean-PC test open.
+## Private build and operation
 
-1. Inspect [desktop startup](desktop/src/main.rs), [Tauri config](desktop/tauri.conf.json), [runtime paths](rust/src/config.rs), [audio conversion](rust/src/audio.rs), [review worker launcher](rust/src/review.rs) and [build script](scripts/build-desktop.ps1). The app currently searches parent folders for the Rust executable. Bundling is disabled. The engine expects the project tree, ffmpeg on PATH, a Python environment and local models.
-2. Separate read-only resources from writable per-user data. Preserve the existing workspace launcher and user sessions. Test with `TRANSCRIPX_ROOT`, `TRANSCRIPX_DATA` and `TRANSCRIPX_MODELS` as appropriate. Plan a CPU path for machines without CUDA and keep Ollama optional. Budget about 4.5 GB for current speech files alone.
-3. Work toward a preloaded installer. Time a first-time nontechnical organiser on a clean Windows PC with no developer dependencies. Target under five minutes to first capture and verify a readable result offline. Resolve redistribution rights before sharing any bundle. Local staging can proceed now.
+- Use [README](README.md#stage-and-check-the-private-kit) to rebuild. The private kit under `.build/private-kit` is 6,090,413,802 bytes at this checkpoint. Its 19 speech files total 4,508,928,708 bytes. Tauri's own installer is still disabled. The local copy installer supports first installation under the user's Programs folder. The test destination bypasses shortcut creation and automatic launch. There is no upgrade or uninstaller yet.
+- The packaged launcher resolves the adjacent resources folder, starts a CPU service and stores data separately under `%LOCALAPPDATA%\local.transcripx.desktop\sessions` unless TRANSCRIPX_DATA is set. Keep the existing workspace launcher and data separate. The kit includes Python 3.13 with isolated search paths, the worker, ffmpeg, VC runtime, Sherpa, ONNX and CUDA runtime files. Windows, WebView2, AVX2 and optional NVIDIA drivers still come from the host. Ollama defaults off in the kit.
+- **Settings → Whisper transcription** persists Automatic, CPU or NVIDIA GPU in SQLite. Automatic probes a separate process for a loaded Whisper context and CUDA backend. It falls back on a failed probe or GPU job. Forced GPU reports a retryable error if unavailable. The probe is cached until restart. Bilingual checks and speaker detection use CPU. The original development command still builds with CUDA.
+- [Recorder](web/record.js) sends numbered WebM chunks. [Storage](rust/src/capture.rs) syncs each write before committing offsets and acknowledging it. A new service can recover saved audio after a crash. Unsaved tail audio may be lost. Low-space protection uses a 32 MiB floor on Windows. Import remains a separate multipart upload limited to 256 MiB. Keep a single service per data folder.
+- The setup screen offers a 15-second unsaved level test. Import and recording have separate agreement wording. Paused capture freezes the timer and switches the dark room view to light. A muted track pauses and requires manual resume after unmute, or stops after ten seconds. A lost track stops. Notes open first, edits and names refresh linked excerpts without reselecting sections, and Print includes notes and transcript. Optional tools are collapsed.
 
-## Approved product decisions
+## Verification on this laptop
 
-- Build for a meetup organiser using a Windows laptop. Prioritise accuracy over speed, keep full bilingual review and Latin Manglish as defaults, and keep advanced controls optional.
-- **Setup and agreement.** Show readiness, microphone choice and an explicit unsaved level check. Separate import from live recording. Explain storage and intended sharing. Confirm agreement before capture.
-- **Protect the audio.** Replace the in-memory recording and single final upload with durable ordered chunks, acknowledgements, recovery and safe finalisation. Handle microphone loss, low disk space, early close and transcription retry. Start in [web/app.js](web/app.js) and [rust/src/server.rs](rust/src/server.rs).
-- **Room view.** Show large English and Malayalam recording or paused status, timer, levels and clear controls. Hide history, import and settings during capture. Fix the observed bug where the banner still says recording while paused. Extend [the capture test](scripts/test-capture.cjs) to assert the banner state. It currently logs the banner and checks the timer.
-- **Review and export.** Lead with time-linked notes. Keep full text, replay, flagged passages, editing and speaker naming accessible. Refresh note excerpts after edits. Today edits update the transcript and its Markdown export while notes keep first-pass wording. Add a printable copy. Keep publishing opt-in and lower priority.
+- Copied a fresh staged kit to a Windows temp directory outside the repo and updated the test copy with the final executables and CUDA folder. [Native test](scripts/test-kit.cjs) uses the actual WebView2 window, a different working directory, a new profile and session directory, a synthetic mic, System32-only PATH and no Ollama. CPU and Automatic CUDA both completed full review, playback and edited timed Markdown. Automatic chose the RTX 3060. [Device test](scripts/test-device.cjs) verified CPU fallback with CUDA hidden and persisted device choices after restarting. Network adapters were left connected.
+- [Capture](scripts/test-capture.cjs) passed in Edge with 124.2 seconds, two synthetic speakers and 41 transcript rows on CPU. The check includes no saved session from the level test, a paused banner assertion, frozen timer, persisted chunks and timed export. [Recovery](scripts/test-recovery.cjs) passed with consent rejected, simulated denial, mute/unmute, an abrupt service kill, interrupted WebM recovery, replay without a model, retry, original byte retention, simulated low space and track loss.
+- [Studio](scripts/test-studio.cjs) passed with CUDA and local Ollama, including replay, edits, restore, naming, Markdown, print CSS and PDF generation, optional tools and deletion. See ignored `.build/kit-*.png` and `.build/test-print.pdf`. Seven Rust tests passed in each build, plus 16 review, 20 Vartha and 3 benchmark tests. Model digest checks passed.
+- One early native synthetic run stopped unexpectedly after 12.18 seconds. Thirteen chunks survived. The cause was not established. Later runs passed. Recheck microphone interruption, pause, window close, low disk and native export on real hardware. Time a nontechnical organiser from receipt through first capture, test with networking disconnected, and verify an absent reader can follow a consented 3–5 minute group conversation. Keep these open even if automated tests pass.
+
+Forcing CPU with a working GPU passed playback, notes edits and Markdown. Its automated CloseMainWindow request left that test pair open after the WebView debugging connection closed. Only the finished synthetic test pair was stopped. The test now checks process exit. A second fresh installation of the complete kit copied 20,235 files with zero failures. Automatic selected NVIDIA GPU, recorded 16.5 seconds with two synthetic voices, completed full review, replay and edited export, and exited cleanly. Verify normal window shutdown and relaunch manually too. The staged kit and synthetic screenshots remain in `.build`.
 
 ## Local evidence and open questions
 
@@ -32,7 +35,7 @@ Open these files directly on this laptop. They are private, ignored by Git and a
 
 The last implementation checkpoint was `b747075` after `4649a7a` and `2cfc89f`. The speech changes run in the Python worker on new full-review jobs. Re-import to compare. The 42.45-second private sample produced two speakers and 17 rows. V3 recovered a repeated English word around 19 seconds and a restart around 25 seconds. The question ending near 13 seconds, part of the reply near 19 seconds and the overlapping end around 39 seconds remain uncertain. No independent word error rate is available.
 
-The previous Edge run used a looping synthetic English microphone. It recorded 124.2 seconds, two speaker labels and 41 rows, with a timed export beyond two minutes. It confused “hall” with “haul” twice. A real consented discussion of at least two minutes with several speakers is still needed. Aim for 3–5 minutes of mixed speech and verify the room indicator from a distance. Check the [challenge plan](CHALLENGE.md) before claiming readiness.
+An earlier Edge run used a looping synthetic English microphone. It recorded 124.2 seconds, two speaker labels and 41 rows, with a timed export beyond two minutes. It confused “hall” with “haul” twice. A real consented discussion of at least two minutes with several speakers is still needed. Aim for 3–5 minutes of mixed speech and verify the room indicator from a distance. Check the [challenge plan](CHALLENGE.md) before claiming readiness.
 
 ## Local commands and safeguards
 
@@ -45,11 +48,12 @@ git log -4 --oneline
 Get-Process -Name 'transcripx*' -ErrorAction SilentlyContinue | Select-Object Id,Path
 ```
 
-[README.md](README.md) covers setup. Rebuild embedded web assets and Rust changes with `.\scripts\build-desktop.ps1` when the target executables are free. It runs the CUDA Rust tests. Run [worker and model checks](review/README.md#checks) separately. The previous runs passed 16 review, 20 Vartha, 3 benchmark and 4 Rust tests. Rerun affected tests after changes.
+[README.md](README.md) covers setup. Rebuild embedded web assets and Rust changes with `.\scripts\build-desktop.ps1` when the target executables are free. It runs the CUDA Rust tests. Run [worker and model checks](review/README.md#checks) separately. Rerun affected tests after changes.
 
 ```powershell
 # This laptop's Playwright Core location
 $env:NODE_PATH = 'D:\npm-global\node_modules\@playwright\cli\node_modules'
+node scripts/test-recovery.cjs
 node scripts/test-capture.cjs
 $env:TEST_FULL = '1'
 node scripts/test-studio.cjs

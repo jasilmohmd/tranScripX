@@ -5,6 +5,7 @@ louder voice. Keep these suggestions separate from transcript excerpts.
 """
 from collections import Counter
 from pathlib import Path
+import os
 import re
 import subprocess
 
@@ -66,7 +67,7 @@ def check_overlap(path, turns, spans, rows, koyal):
     until = max(max(r.end,t["end"]+.26) for r,t,_ in tasks)
     if until > 1200:
         return
-    pcm = subprocess.check_output(["ffmpeg","-nostdin","-loglevel","error",
+    pcm = subprocess.check_output([os.getenv("TRANSCRIPX_FFMPEG", "ffmpeg"),"-nostdin","-loglevel","error",
         "-protocol_whitelist","file,pipe","-i",str(path),"-t",str(until+.2),
         "-ar",str(RATE),"-ac","2","-f","s16le","pipe:1"],
         creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0), timeout=90)

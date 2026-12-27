@@ -22,7 +22,7 @@ pub fn get_asr(cfg: &Config) -> Result<Arc<Asr>> {
     if let Some(a) = guard.as_ref() {
         return Ok(a.clone());
     }
-    let asr = Arc::new(Asr::load(&cfg.whisper_model, cfg.threads)?);
+    let asr = Arc::new(Asr::load(&cfg.whisper_model, cfg.threads, false)?);
     *guard = Some(asr.clone());
     Ok(asr)
 }
@@ -60,20 +60,31 @@ fn run(cfg: &Config, db: &Db, sid: &str) -> Result<()> {
 
     let src = Path::new(s.audio_path.as_deref().unwrap_or(""));
     let wav = cfg.audio_dir().join(format!("{sid}.wav"));
-    audio::convert_to_wav(src, &wav)?;
+    audio::convert_to_wav(&cfg.ffmpeg, src, &wav)?;
     let duration = audio::wav_duration(&wav)?;
     let _ = db.update(sid, &[("duration", SqlValue::Real(duration))]);
     set(db, sid, None, "Transcribing", 0.15);
 
     let samples = audio::read_wav_16k(&wav)?;
-    let asr = get_asr(cfg)?;
     let language = opts.get("language").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
     let glossary = opts.get("glossary").and_then(|v| v.as_str()).unwrap_or("");
-    let (segments, lang) = asr.transcribe(
-        &samples,
-        language,
-        if glossary.trim().is_empty() { None } else { Some(glossary) },
-    )?;
+    use crate::device::{self, Preference};
+    let preference = db.preference()?;
+    let gpu = if preference != Preference::Cpu && device::probe(cfg) {
+        set(db,sid,None,"Transcribing on NVIDIA GPU",0.15);
+        device::transcribe(cfg,&wav,language,glossary).ok()
+    } else { None };
+    let ((segments,lang),device) = if let Some(answer) = gpu {
+        (answer, "NVIDIA GPU")
+    } else if preference == Preference::Gpu {
+        return Err(anyhow!("NVIDIA GPU unavailable. Select Automatic or CPU in Settings, then retry."));
+    } else {
+        let label = if preference==Preference::Auto && device::ready()==Some(true) {
+            "CPU (GPU fallback)"
+        } else { "CPU" };
+        set(db,sid,None,&format!("Transcribing on {label}"),0.15);
+        (get_asr(cfg)?.transcribe(&samples, language, Some(glossary))?,label)
+    };
     let _ = db.update(sid, &[("language", SqlValue::Text(lang.clone()))]);
     set(db, sid, None, "Separating speakers", 0.55);
 
@@ -114,6 +125,7 @@ fn run(cfg: &Config, db: &Db, sid: &str) -> Result<()> {
         for line in &mut display { line.text = crate::manglish::latin(&line.text); }
     }
     let data = json!({
+        "device": device,
         "display": display,
         "latin": utterances.iter().map(|u| crate::manglish::latin(&u.text)).collect::<Vec<_>>(),
         "alternate_latin": review.rows.iter().map(|u| crate::manglish::latin(&u.alternative)).collect::<Vec<_>>(),
@@ -164,10 +176,10 @@ pub fn run_file(
 ) -> Result<FileOutput> {
     let _guard = JOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let wav = cfg.audio_dir().join(format!("cli-{}.wav", uuid::Uuid::new_v4().simple()));
-    audio::convert_to_wav(audio_path, &wav)?;
+    audio::convert_to_wav(&cfg.ffmpeg, audio_path, &wav)?;
     let duration = audio::wav_duration(&wav)?;
     let samples = audio::read_wav_16k(&wav)?;
-    let asr = get_asr(cfg)?;
+    let asr = Asr::load(&cfg.whisper_model, cfg.threads, crate::asr::gpu_enabled())?;
     let (segments, lang) = asr.transcribe(
         &samples,
         language,

@@ -1,7 +1,9 @@
 mod asr;
 mod audio;
+mod capture;
 mod config;
 mod db;
+mod device;
 mod diarize;
 mod download;
 mod llm;
@@ -28,6 +30,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    #[command(hide = true)]
+    GpuWorker,
     /// Start the local web app
     Serve {
         #[arg(long)]
@@ -88,13 +92,21 @@ fn main() -> anyhow::Result<()> {
     let mut cfg = Config::from_env();
     let cmd = cli.cmd.unwrap_or(Cmd::Serve { port: None, no_open: false });
     match cmd {
+        Cmd::GpuWorker => device::worker(&cfg)?,
         Cmd::Serve { port, no_open } => {
             if let Some(p) = port {
                 cfg.port = p;
             }
             std::fs::create_dir_all(cfg.upload_dir())?;
             std::fs::create_dir_all(cfg.audio_dir())?;
+            let lock = std::fs::File::create(cfg.data_dir.join("service.lock"))?;
+            lock.try_lock().map_err(|_| anyhow::anyhow!("This session folder is already in use"))?;
             let db = Db::open(&cfg.db_path())?;
+            db.mark_interrupted()?;
+            if db.preference()? != device::Preference::Cpu {
+                let test = cfg.clone();
+                std::thread::spawn(move || device::probe(&test));
+            }
             let state = server::AppState { cfg: cfg.clone(), db };
             let app = server::router(state);
             let addr = std::net::SocketAddr::from(([127, 0, 0, 1], cfg.port));
@@ -180,7 +192,7 @@ fn main() -> anyhow::Result<()> {
                 cfg.diar_seg.parent().unwrap_or(&cfg.diar_seg).display(),
                 if cfg.diarization_ready() { "ok" } else { "missing" }
             );
-            let ff = std::process::Command::new("ffmpeg")
+            let ff = std::process::Command::new(&cfg.ffmpeg)
                 .arg("-version")
                 .output()
                 .map(|o| o.status.success())

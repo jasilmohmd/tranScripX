@@ -65,9 +65,14 @@ pub fn gpu_enabled() -> bool {
 }
 
 impl Asr {
-    pub fn load(model: &Path, threads: i32) -> Result<Self> {
+    pub fn check_state(&self) -> Result<()> {
+        self.ctx.create_state()?;
+        Ok(())
+    }
+
+    pub fn load(model: &Path, threads: i32, gpu: bool) -> Result<Self> {
         let mut cp = WhisperContextParameters::default();
-        cp.use_gpu = gpu_enabled();
+        cp.use_gpu = gpu;
         let path = model.to_str().context("model path is not valid UTF-8")?;
         let ctx = WhisperContext::new_with_params(path, cp)
             .with_context(|| format!("failed to load whisper model {}", model.display()))?;

@@ -23,6 +23,15 @@ function mountReview(session) {
   const panel = $("#tab-transcript");
   const latin = session.options.script === "manglish";
   const edits = tr.edits || tr.display.map(() => "");
+  const names = tr.names || {};
+  const speaker = id => names[id] || "Speaker "+(id+1);
+  async function persist(next,labels) {
+    const data = await postJSON("/api/sessions/"+session.id+"/edits",{edits:next,names:labels});
+    if (state.currentId!==session.id) return;
+    session.notes = data.notes;
+    tr.note_indices = data.indices;
+    showNotes();
+  }
   const readings = tr.review?.rows || [];
   const status = {
     complete: "Full bilingual review",
@@ -34,7 +43,41 @@ function mountReview(session) {
   let busy = false;
   function render() {
     panel.innerHTML = `<div class="review-head"><strong>${label}</strong> · ${status}
-      <span id="editStatus" role="status">${edits.some(Boolean) ? "Edits saved · Notes reflect the first draft" : "Select a time to replay"}</span></div>`;
+      <span id="editStatus" role="status">${edits.some(Boolean) ? "Edits saved · Notes updated" : "Select a time to replay"}</span></div>`;
+    const naming = document.createElement("details");
+    naming.className = "naming";
+    naming.innerHTML = "<summary>Name speakers</summary><p>Replay a line before assigning a name to a voice.</p>";
+    const fields = [];
+    for (const id of new Set(tr.display.map(u=>u.speaker))) {
+      const label = document.createElement("label");
+      label.textContent = "Speaker "+(id+1);
+      const field = document.createElement("input");
+      field.type="text";
+      field.maxLength=50;
+      field.value=names[id] || "";
+      fields.push([id,field]);
+      label.append(field);
+      naming.append(label);
+    }
+    const saveNames = document.createElement("button");
+    saveNames.className = "btn primary";
+    saveNames.textContent = "Save names";
+    saveNames.onclick = async ()=>{
+      if (busy) return;
+      busy=true;
+      const next = Object.fromEntries(fields.map(([id,field])=>[id,field.value.trim()]));
+      try {
+        await persist(edits,next);
+        if (state.currentId!==session.id) return;
+        Object.assign(names,next);
+        panel.querySelectorAll(".reading .spk").forEach((el,i)=>el.textContent=speaker(tr.display[i].speaker));
+        naming.open=false;
+        $("#editStatus").textContent = "Speaker names saved";
+      } catch(e) { $("#editStatus").textContent=e.message; }
+      finally { busy=false; }
+    };
+    naming.append(saveNames);
+    panel.append(naming);
     tr.display.forEach((line, i) => {
       const row = document.createElement("section");
       row.className = "reading";
@@ -51,7 +94,7 @@ function mountReview(session) {
       });
       row.innerHTML = `<div class="utt">
         <button class="t seek" aria-label="Replay at ${fmtTime(line.start)}">▶ ${fmtTime(line.start)}</button>
-        <span class="spk spk-${line.speaker % 6}">Speaker ${line.speaker + 1}</span>
+        <span class="spk spk-${line.speaker % 6}">${esc(speaker(line.speaker))}</span>
         <div><span class="txt">${esc(text)}</span>
         <details><summary>${edits[i] ? "Edited · " : ""}Compare &amp; edit</summary>
         <div class="versions"></div>
@@ -126,15 +169,13 @@ function mountReview(session) {
         const msg = $("#editStatus");
         msg.textContent = "Saving…";
         try {
-          await api("/api/sessions/" + session.id + "/edits", {
-            method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(next)
-          });
+          await persist(next,names);
           edits[i] = next[i];
           row.querySelector(".txt").textContent = clean;
           field.value = clean;
           row.querySelector("summary").textContent = (edits[i] ? "Edited · " : "") + "Compare & edit";
           row.querySelector("details").open = false;
-          msg.textContent = edits.some(Boolean) ? "Edits saved · Notes reflect the first draft" : "Original restored";
+          msg.textContent = edits.some(Boolean) ? "Edits saved · Notes updated" : "Original restored";
         } catch (err) {
           msg.textContent = "Could not save. " + err.message;
         } finally { busy = false; }
@@ -157,10 +198,15 @@ function mountReview(session) {
       };
       panel.querySelector(".review-head").append(filter);
     }
+    showNotes();
+  }
+  function showNotes() {
+    $("#tab-notes").innerHTML=renderMarkdown(session.notes || "No notes yet.");
+    let n=0;
     document.querySelectorAll("#tab-notes li").forEach(item=>{
-      const time = item.firstChild?.textContent.match(/^\[(\d+:\d+)\] Speaker (\d+) — /);
+      const time = item.textContent.match(/^\[(\d+:\d+)\] (.+?) — /);
       if (!time) return;
-      const line = tr.display.find(u=>fmtTime(u.start)===time[1] && u.speaker+1===Number(time[2]));
+      const line = tr.display[tr.note_indices?.[n++]] || tr.display.find(u=>fmtTime(u.start)===time[1] && speaker(u.speaker)===time[2] && item.textContent.endsWith(u.text));
       if (!line) return;
       const link = document.createElement("button");
       link.className = "note-seek";

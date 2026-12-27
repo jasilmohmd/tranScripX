@@ -10,7 +10,7 @@ use include_dir::{include_dir, Dir};
 use rusqlite::types::Value as SqlValue;
 use serde_json::{json, Value};
 
-use crate::asr;
+use crate::device::{self, Preference};
 use crate::config::Config;
 use crate::db::Db;
 use crate::llm::Llm;
@@ -57,6 +57,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/api/health", get(health))
+        .route("/api/device", get(device_status).post(set_device))
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route("/api/sessions/{sid}", get(get_session).delete(delete_session))
         .route("/api/sessions/{sid}/export", get(export_session))
@@ -64,6 +65,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sessions/{sid}/edits", axum::routing::post(save_edits))
         .route("/api/sessions/{sid}/explore", axum::routing::post(explore))
         .layer(DefaultBodyLimit::max(256 * 1024 * 1024))
+        .route("/api/captures", axum::routing::post(begin_capture))
+        .route("/api/captures/{sid}/{seq}", axum::routing::put(chunk).layer(DefaultBodyLimit::max(4*1024*1024)))
+        .route("/api/sessions/{sid}/finish", axum::routing::post(finish))
+        .route("/api/sessions/{sid}/retry", axum::routing::post(retry))
         .route("/static/{*path}", get(static_file))
         .with_state(state)
 }
@@ -117,7 +122,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    let device = if asr::gpu_enabled() { "gpu" } else { "cpu" };
+    let device = selected_device(state.db.preference().unwrap_or(Preference::Auto));
     Json(json!({
         "asr": { "model": model_name, "device": device, "ready": state.cfg.whisper_ready() },
         "diarization": state.cfg.diarization_ready(),
@@ -126,9 +131,79 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
+fn selected_device(pref: Preference) -> &'static str {
+    match (pref,device::ready()) {
+        (Preference::Cpu,_) => "cpu",
+        (_,Some(true)) => "gpu",
+        (Preference::Gpu,Some(false)) => "unavailable",
+        (_,Some(false)) => "cpu",
+        (_,None) => "checking",
+    }
+}
+
+async fn device_status(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let pref = state.db.preference()?;
+    Ok(Json(json!({"preference":pref,"device":selected_device(pref),"gpu":device::ready()})))
+}
+
+async fn set_device(State(state): State<AppState>, Json(pref): Json<Preference>) -> Result<Json<Value>, AppError> {
+    state.db.set_preference(pref)?;
+    if pref != Preference::Cpu && device::ready().is_none() {
+        let cfg = state.cfg.clone();
+        std::thread::spawn(move || device::probe(&cfg));
+    }
+    device_status(State(state)).await
+}
+
 async fn list_sessions(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
     let rows = state.db.list()?;
     Ok(Json(json!(rows)))
+}
+
+#[derive(serde::Deserialize)]
+struct Capture {
+    title: String,
+    consent: Value,
+    language: String,
+    glossary: String,
+    num_speakers: i32,
+    script: String,
+    review: bool,
+}
+
+async fn begin_capture(State(state): State<AppState>, Json(body): Json<Capture>) -> Result<Json<Value>, AppError> {
+    if body.consent["agreed"] != true {
+        return Err(AppError("Participant consent is required".into()));
+    }
+    let options = json!({"language":body.language,"glossary":body.glossary,"script":body.script,
+        "num_speakers":body.num_speakers,"review":body.review});
+    let sid = state.db.start_capture(&state.cfg.upload_dir(), &body.title, &body.consent.to_string(), &options.to_string())?;
+    Ok(Json(json!({"id":sid})))
+}
+
+async fn chunk(State(state): State<AppState>, AxPath((sid,seq)): AxPath<(String,u64)>, bytes: axum::body::Bytes)
+    -> Result<Json<Value>, AppError> {
+    let next = tokio::task::spawn_blocking(move || state.db.append_chunk(&sid,seq,&bytes))
+        .await.map_err(|_| AppError("Saving stopped".into()))??;
+    Ok(Json(json!({"next":next})))
+}
+
+fn process(state: AppState, sid: String) {
+    std::thread::spawn(move || pipeline::process_session(state.cfg, state.db, sid));
+}
+
+async fn finish(State(state): State<AppState>, AxPath(sid): AxPath<String>, Json(body): Json<Value>)
+    -> Result<Json<Value>, AppError> {
+    let count = body["chunks"].as_u64().ok_or_else(|| anyhow!("Missing chunk count"))?;
+    if state.db.finish_capture(&sid,count)? { process(state,sid); }
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn retry(State(state): State<AppState>, AxPath(sid): AxPath<String>, Json(_): Json<Value>)
+    -> Result<Json<Value>, AppError> {
+    state.db.retry(&sid)?;
+    process(state,sid);
+    Ok(Json(json!({"ok":true})))
 }
 
 async fn create_session(
@@ -184,6 +259,7 @@ async fn create_session(
         title.trim().to_string()
     };
     let options = json!({
+        "imported": true,
         "review": review,
         "language": if language.is_empty() { Value::Null } else { Value::String(language) },
         "glossary": glossary,
@@ -203,10 +279,7 @@ async fn create_session(
         .db
         .update(&sid, &[("audio_path", SqlValue::Text(dest.to_string_lossy().to_string()))])?;
 
-    let cfg = state.cfg.clone();
-    let db = state.db.clone();
-    let sid_clone = sid.clone();
-    std::thread::spawn(move || pipeline::process_session(cfg, db, sid_clone));
+    process(state,sid.clone());
 
     Ok(Json(json!({ "id": sid })))
 }
@@ -234,6 +307,8 @@ async fn get_session(
         .and_then(|t| serde_json::from_str(t).ok())
         .unwrap_or_else(|| json!({}));
     Ok(Json(json!({
+        "chunks": if s.status=="capturing" { Some(state.db.chunk_count(&sid)?) } else { None },
+        "playable": s.duration.is_some() && state.cfg.audio_dir().join(format!("{sid}.wav")).is_file(),
         "id": s.id,
         "title": s.title,
         "created_at": s.created_at,
@@ -258,6 +333,9 @@ async fn delete_session(
     let Some(s) = state.db.get(&sid)? else {
         return Err(AppError("session not found".into()));
     };
+    if matches!(s.status.as_str(),"queued"|"processing") {
+        return Err(AppError("Wait for processing to finish before deleting".into()));
+    }
     if let Some(p) = s.audio_path {
         let _ = std::fs::remove_file(p);
     }
@@ -287,19 +365,69 @@ async fn explore(
     Ok(Json(json!({"text":result})))
 }
 
+fn speaker_label(tr: &Value, index: i64) -> String {
+    tr["names"][index.to_string()].as_str().filter(|s| !s.is_empty())
+        .map(str::to_string).unwrap_or_else(|| format!("Speaker {}",index+1))
+}
+
+// Preserve the selected passages and their sections. Match the original wording
+// as well as the time because two short replies can start within one second.
+fn revised_notes(tr: &Value, original: &str) -> (String, Vec<usize>) {
+    let mut indices = Vec::new();
+    let Some(lines) = tr["display"].as_array() else { return (original.into(),indices) };
+    let mut lookup = std::collections::HashMap::new();
+    for (i,u) in lines.iter().enumerate().rev() {
+        let time = crate::llm::ts(u["start"].as_f64().unwrap_or_default() as f32);
+        let speaker = u["speaker"].as_i64().unwrap_or_default();
+        let text = u["text"].as_str().unwrap_or("");
+        let edited = tr["edits"][i].as_str().filter(|s| !s.is_empty()).unwrap_or(text);
+        lookup.insert(format!("- [{time}] Speaker {} — {text}",speaker+1),
+            (i,format!("- [{time}] {} — {edited}",speaker_label(tr,speaker))));
+    }
+    let notes = original.lines().map(|line| {
+        if let Some((i,replacement)) = lookup.get(line) {
+            indices.push(*i);
+            replacement.as_str()
+        } else { line }
+    }).collect::<Vec<_>>().join("\n");
+    (notes,indices)
+}
+
+#[test]
+fn notes_follow_the_right_edit_and_speaker() {
+    let tr = json!({"display":[{"start":2.1,"speaker":1,"text":"Yes"},{"start":2.6,"speaker":1,"text":"Sure"}],
+        "names":{"1":"Anu"},"edits":["","Tomorrow"]});
+    assert_eq!(revised_notes(&tr,"## Highlights\n- [00:02] Speaker 2 — Sure"),
+        ("## Highlights\n- [00:02] Anu — Tomorrow".into(),vec![1]));
+}
+
 async fn save_edits(
     State(state): State<AppState>, AxPath(sid): AxPath<String>,
-    Json(edits): Json<Vec<String>>,
+    Json(body): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
     let s = state.db.get(&sid)?.ok_or_else(|| anyhow!("session not found"))?;
     let mut tr: Value = serde_json::from_str(s.transcript.as_deref().unwrap_or(""))?;
     let lines: Vec<crate::transcript::Utterance> = serde_json::from_value(tr["utterances"].clone())?;
+    let edits: Vec<String> = serde_json::from_value(if body.is_array() { body.clone() } else { body["edits"].clone() })?;
+    if let Some(names) = body.get("names") {
+        let map = names.as_object().ok_or_else(|| anyhow!("Invalid names"))?;
+        for (k,v) in map {
+            if !lines.iter().any(|u| u.speaker.to_string()==*k) ||
+                !v.as_str().is_some_and(|n| n.chars().count()<=50 && !n.contains(['\r','\n'])) {
+                return Err(AppError("Invalid speaker name".into()));
+            }
+        }
+        tr["names"] = names.clone();
+    }
     if edits.len() != lines.len() || edits.iter().any(|e| e.len() > 16000 || e.contains(['\r','\n'])) {
         return Err(AppError("Invalid transcript edits".into()));
     }
     tr["edits"] = json!(edits);
-    state.db.update(&sid, &[("transcript", SqlValue::Text(tr.to_string()))])?;
-    Ok(Json(json!({"ok": true})))
+    if tr["original_notes"].is_null() { tr["original_notes"] = json!(s.notes); }
+    let (notes,indices) = revised_notes(&tr,tr["original_notes"].as_str().unwrap_or(""));
+    tr["note_indices"] = json!(indices);
+    state.db.update(&sid, &[("transcript", SqlValue::Text(tr.to_string())),("notes",SqlValue::Text(notes.clone()))])?;
+    Ok(Json(json!({"ok": true, "notes":notes, "indices":indices})))
 }
 
 async fn play_audio(
@@ -338,9 +466,9 @@ async fn export_session(
     if let Some(display) = tr["display"].as_array() {
         for (i, u) in display.iter().enumerate() {
             let start = u["start"].as_f64().unwrap_or_default() as f32;
-            let spk = u["speaker"].as_i64().unwrap_or_default() + 1;
+            let spk = speaker_label(&tr,u["speaker"].as_i64().unwrap_or_default());
             let text = tr["edits"][i].as_str().filter(|s| !s.is_empty()).or_else(|| u["text"].as_str()).unwrap_or("");
-            parts.push(format!("[{}] Speaker {spk}: {text}", crate::llm::ts(start)));
+            parts.push(format!("[{}] {spk}: {text}", crate::llm::ts(start)));
         }
     } else if !cleaned.is_empty() {
         parts.push(cleaned);

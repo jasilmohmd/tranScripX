@@ -9,14 +9,16 @@ tranScripX turns a discussion into a speaker-labelled transcript and readable no
 
 ## Windows desktop
 
-The current build has a recording studio and editable transcripts. The approved setup, agreement, room and review screens are still a design walkthrough. A standalone installer and crash recovery are pending.
+**Private test kit.** Run `.build\private-kit\transcripx-studio.exe` directly or use **Install locally.cmd** in that folder for a first per-user installation with a Start menu shortcut. The installer declines to overwrite an existing installation. The 5.67 GiB kit targets Windows x64 with AVX2 and the system WebView2 runtime. It includes a CPU service, CUDA worker, speech files, ffmpeg, runtime DLLs and isolated Python worker. Keep the entire kit private pending [distribution review](review/README.md#provenance).
 
-Double-click **tranScripX.cmd** here. The Tauri app starts its own Rust service on a free loopback port. Keep the project together. A previously running browser server can still use the older code.
+**Settings → Whisper transcription** defaults to **Automatic**. The app checks whether Whisper can initialise the model and a CUDA backend with the installed NVIDIA driver. Automatic prefers a working GPU, then uses CPU if the probe or GPU job fails. Choose **CPU** or **NVIDIA GPU** to override that choice for subsequent transcriptions. A forced GPU failure keeps the audio for retry after selecting CPU or Automatic. Settings persist in the session database. The sidebar shows the selected device and the session shows the device used. Speaker detection and bilingual review still run on CPU.
 
-1. Confirm consent and record or import a file. Full review and Latin Manglish are the defaults. Open the settings next to the title to change the script, speaker count or mode. Fast uses Whisper only.
-2. Keep the window open until you stop and processing finishes. The recorder holds audio in memory until stop. During a pause the timer stops but the red banner still says recording. Use a timestamp to replay audio. Compare the source, alternatives and Whisper original before editing.
-3. Saved edits update the local transcript and Markdown export. Restore original removes that line's edit. Notes reflect the first pass. Ask and translate use saved edits and require local Ollama. Check generated claims against playback.
-4. Recordings and transcripts are stored in `data/` by default. Deleting a conversation leaves separately exported files and the original import in place.
+The packaged app saves sessions under `%LOCALAPPDATA%\local.transcripx.desktop\sessions`. The separate workspace launcher **tranScripX.cmd** still uses the development engine and project data folder. Rebuild before using changed web assets. Each desktop starts its own Rust service on a free loopback port. Use a different absolute TRANSCRIPX_DATA folder for tests.
+
+1. Choose a microphone. **Test microphone** shows levels for up to 15 seconds without creating a session. Explain local storage and planned sharing, ask everyone and confirm agreement. For an existing file, choose **Import audio** instead. Full review and Latin Manglish are the defaults.
+2. **Pause** freezes the timer and changes the room display. **Stop & save** releases the microphone and finishes pending writes before transcription. Each numbered audio chunk is acknowledged after writing to disk. If the app closes early, open the unfinished conversation and choose **Recover saved audio**. Unacknowledged audio can be lost. A microphone interruption may require manual resume or stop.
+3. Replay audio while processing or retry if transcription fails. Open **Notes** to replay an excerpt. In **Transcript**, check flagged lines, correct wording and name speakers after listening. Edits refresh matching excerpts and Markdown. **Print** includes notes and transcript. Optional questions and translation are under **More tools**. They require local Ollama, disabled in the kit unless TRANSCRIPX_LLM_ENABLED is set to 1.
+4. Deleting the conversation leaves separately exported files and the original import in place. Share copies only with permission.
 
 Full review uses Koyal, Gama, Parakeet and Zipformer on the CPU. It transcribes longer passages before assigning speakers and rechecks short replies. Use the flagged lines filter to review overlaps and uncertain readings. Stereo recordings may have separate interruption suggestions. Full review can take longer than the recording. See [model provenance, limitations and tests](review/README.md). Accuracy on natural conversations still needs checked references. Re-import older recordings to use the new models in a separate session.
 
@@ -31,6 +33,23 @@ uv pip install --python .review-venv\Scripts\python.exe -r review\requirements.t
 .\scripts\build-desktop.ps1
 .\tranScripX.cmd
 ```
+
+### Stage and check the private kit
+
+On the build laptop, use a provisioned review environment and the actual ffmpeg executable. The script builds in separate CPU and desktop output folders and verifies the staged specialist files. To test without changing the Start menu, copy to a **new** external folder using the installer test variable.
+
+```powershell
+.\scripts\stage-private.ps1
+$kit = Join-Path $env:TEMP ("tranScripX test " + [guid]::NewGuid())
+$env:TRANSCRIPX_TEST_INSTALL = $kit
+try { & '.\.build\private-kit\Install locally.cmd' } finally { Remove-Item Env:TRANSCRIPX_TEST_INSTALL }
+$env:NODE_PATH = 'D:\npm-global\node_modules\@playwright\cli\node_modules'
+node scripts/test-kit.cjs $kit
+# On a CUDA-capable test machine, also check fallback and persisted overrides
+node scripts/test-device.cjs $kit
+```
+
+The WebView2 test starts the external executable with a fresh profile and the synthetic microphone fixture. See [HANDOFF.md](HANDOFF.md) for open checks. This is a local staging workflow. No public installer has been approved.
 
 ### Browser and CLI
 
@@ -58,7 +77,7 @@ Conversations in Kerala often switch languages in the middle of a sentence. tran
 
 ```mermaid
 flowchart LR
-    A[Browser UI<br/>consent + record] -->|webm/wav upload| B[Local server<br/>Rust + axum]
+    A[Browser UI<br/>consent + record] -->|ordered WebM chunks or file import| B[Local server<br/>Rust + axum]
     B --> C[ffmpeg<br/>16 kHz mono wav]
     C --> D[Whisper large-v3-turbo<br/>whisper.cpp / whisper-rs]
     C --> E[Speaker diarization<br/>sherpa-onnx pyannote + TitaNet]
@@ -72,10 +91,10 @@ flowchart LR
     H --> I[SQLite + Markdown export]
 ```
 
-1. **Consent-first capture** — the browser UI requires an explicit "everyone agrees" confirmation before recording, shows a fixed red RECORDING banner while the mic is live, and announces "Recording is starting."
+1. **Consent-first capture** — the browser UI requires an explicit "everyone agrees" confirmation before recording, shows large bilingual recording and pause states, and uses a spoken cue when a local English voice is available.
 2. **Local pipeline** — the server converts audio with ffmpeg, transcribes with Whisper large-v3-turbo (token timestamps), diarizes with sherpa-onnx (pyannote segmentation + TitaNet speaker embeddings), and merges word timings with speaker turns.
-3. **Review and notes** — full review rechecks the audio. A deterministic transliterator renders Malayalam in Latin characters while retaining English. Notes quote timestamped lines from the first transcript. Local Qwen3 can select line numbers for highlights, decisions and actions. Without it, the app still extracts questions and highlights.
-4. **Output** — notes and transcript are stored in SQLite and exported as Markdown.
+3. **Review and notes** — full review rechecks the audio. A deterministic transliterator renders Malayalam in Latin characters while retaining English. Notes quote timestamped lines and follow corrections. Local Qwen3 can select line numbers for highlights, decisions and actions. Without it, the app still extracts questions and highlights.
+4. **Output** — notes and transcript are stored in SQLite and can be printed or exported as Markdown.
 
 ## Bill of materials
 
@@ -117,7 +136,7 @@ The specialist models need additional disk space. See the provenance notes befor
 
 ### Python reference implementation
 
-The `app/` folder holds the original Python/FastAPI pipeline used for benchmarking and as a readable reference.
+The `app/` folder holds the original Python/FastAPI pipeline used for benchmarking. Use the Rust service for the current web UI and recording API.
 
 ```bash
 uv sync

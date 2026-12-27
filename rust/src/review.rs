@@ -37,6 +37,7 @@ pub struct Review {
 }
 
 fn python(cfg: &Config) -> PathBuf {
+    if cfg.packaged { return cfg.root.join("python/python.exe"); }
     cfg.root.join(if cfg!(windows) {
         ".review-venv/Scripts/python.exe"
     } else {
@@ -57,6 +58,10 @@ fn decode(cfg: &Config, wav: &Path, source: &Path, turns: &[Turn], speakers: i32
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
+    }
+    if cfg.packaged {
+        cmd.env("HF_HUB_OFFLINE", "1").env("HF_HOME", cfg.data_dir.join("cache"))
+            .env("TRANSCRIPX_FFMPEG", &cfg.ffmpeg);
     }
     let mut child = cmd.args(["-B", "-X", "utf8"]).arg(cfg.root.join("review/worker.py"))
         .env("TRANSCRIPX_MODELS", &cfg.models_dir)

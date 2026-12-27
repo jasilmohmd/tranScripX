@@ -8,7 +8,7 @@ use serde::Serialize;
 
 #[derive(Clone)]
 pub struct Db {
-    conn: Arc<Mutex<Connection>>,
+    pub(crate) conn: Arc<Mutex<Connection>>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -51,7 +51,10 @@ impl Db {
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS sessions (
+            "PRAGMA foreign_keys=ON;
+            PRAGMA synchronous=FULL;
+            CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY,value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
                 created_at REAL NOT NULL,
@@ -67,6 +70,12 @@ impl Db {
                 audio_path TEXT,
                 transcript TEXT,
                 notes TEXT
+            );
+            CREATE TABLE IF NOT EXISTS captures (
+                id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                chunks INTEGER NOT NULL DEFAULT 0,
+                offset_bytes INTEGER NOT NULL DEFAULT 0,
+                previous INTEGER NOT NULL DEFAULT 0
             );",
         )?;
         Ok(Self {
@@ -149,6 +158,14 @@ impl Db {
             out.push(r?);
         }
         Ok(out)
+    }
+
+    pub fn mark_interrupted(&self) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE sessions SET status='error', stage='Interrupted',error='Transcription interrupted. Retry from saved audio.'
+             WHERE status IN ('processing','queued') AND length(audio_path)>0
+             AND (id IN (SELECT id FROM captures) OR json_extract(options,'$.imported')=1)", [])?;
+        Ok(())
     }
 
     pub fn delete(&self, sid: &str) -> Result<()> {

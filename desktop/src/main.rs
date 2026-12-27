@@ -15,10 +15,25 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let exe = std::env::current_exe()?;
-            let root = exe.ancestors().find(|dir| dir.join(".build/backend/release/transcripx-engine.exe").exists())
-                .ok_or("Build the local backend first")?;
-            let mut command = Command::new(root.join(".build/backend/release/transcripx-engine.exe"));
-            command.current_dir(root);
+            let dir = exe.parent().ok_or("Cannot locate the application directory")?;
+            let resources = dir.join("resources");
+            let mut command = if resources.is_dir() {
+                let mut cmd = Command::new(resources.join("transcripx-engine.exe"));
+                cmd.current_dir(&resources).env("TRANSCRIPX_ROOT", &resources)
+                    .env("TRANSCRIPX_PACKAGED", "1");
+                if std::env::var_os("TRANSCRIPX_DATA").is_none() {
+                    cmd.env("TRANSCRIPX_DATA", app.path().app_local_data_dir()?.join("sessions"));
+                }
+                cmd
+            } else {
+                // Only the explicit workspace layout can use the development engine.
+                let root = dir.ancestors().nth(3).filter(|root|
+                    root.join("desktop/target/release") == dir && root.join("rust/Cargo.toml").is_file()
+                ).ok_or("Missing tranScripX resources folder")?;
+                let mut cmd = Command::new(root.join(".build/backend/release/transcripx-engine.exe"));
+                cmd.current_dir(root);
+                cmd
+            };
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
