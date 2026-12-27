@@ -1,7 +1,7 @@
 # tranScripX
 
 Challenge: Week 1 — Capture the conversation
-Team: Muhammed Jasil · City: Kerala
+Team: Muhammed Jasil · City: Calicut
 
 tranScripX turns a discussion into a speaker-labelled transcript and readable notes on a Windows laptop. The local pipeline works offline once the required tools and models are installed.
 
