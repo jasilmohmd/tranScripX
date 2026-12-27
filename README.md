@@ -5,6 +5,8 @@ Team: Muhammed Jasil · City: Kerala
 
 tranScripX turns a discussion into a speaker-labelled transcript and readable notes on a Windows laptop. The local pipeline works offline once the required tools and models are installed.
 
+**Public checkout** · The public repository excludes the eight Vartha-derived files in `review/vartha/`. Choose **Fast · Whisper only** for transcription with the public source. Full specialist review, its regression tests and the private kit require the separate files described in [provenance](review/README.md#provenance). Recordings, model weights and compiled builds are also excluded.
+
 **Continuing development?** Start with [HANDOFF.md](HANDOFF.md) for the approved direction, current checkpoint and next task. The [challenge plan](CHALLENGE.md) lists the acceptance tests.
 
 ## Windows desktop

@@ -4,7 +4,9 @@ Updated 27 December 2026 · Windows · `E:\Work\tranScripX` · branch `main`
 
 ## Resume here
 
-The approved organiser workflow is implemented locally. The user also asked for a monochrome glass interface, automatic GPU preference and a manual switch. **Next checkpoint — validate first use on clean Windows and a real room recording.** The private kit is for this laptop only until the [provenance and redistribution review](review/README.md#provenance) is resolved. No publishing or external transfer is authorised.
+The approved organiser workflow is implemented locally. The user also asked for a monochrome glass interface, automatic GPU preference and a manual switch. **Next checkpoint — validate first use on clean Windows and a real room recording.** The private kit is for this laptop only until the [provenance and redistribution review](review/README.md#provenance) is resolved.
+
+**Public source boundary** · The owner authorised publishing to `jasilmohmd/tranScripX` with `review/vartha/` excluded from every commit. On the original laptop, local `main` retains the complete history. Only the filtered `public-main` branch goes to `origin/main`. Never merge the full local history into the public branch or push all refs. Verify excluded paths and blobs across the entire public history before each push. The ignore rule alone cannot protect previously tracked files.
 
 ## Private build and operation
 
@@ -62,6 +64,6 @@ Remove-Item Env:TEST_FULL
 
 These scripts use Edge, a separate database and `data\test_conversation.wav`. Generate that synthetic fixture with `.\scripts\make_test_audio.ps1` if absent. Full studio checks use local Ollama. The capture test runs for over two minutes plus processing time.
 
-Keep recordings, generated reviews, databases, models and local builds out of Git. Treat `E:\Work\vartha` as the source reference. See [provenance](review/README.md#provenance) before distributing imported code or weights. No public release or external sharing has been authorised.
+Keep recordings, generated reviews, databases, models and local builds out of Git. Treat `E:\Work\vartha` as the source reference. See [provenance](review/README.md#provenance) before distributing imported code or weights. Public source approval excludes the private kit and its dependencies.
 
 At the next checkpoint update this file and the evidence table in [CHALLENGE.md](CHALLENGE.md) with results, remaining checks and the next concrete task.
