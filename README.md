@@ -70,10 +70,17 @@ CLI transcription:
 
 Conversations in Kerala often switch languages in the middle of a sentence. tranScripX records with visible consent, checks bilingual readings against the audio and keeps a separate Manglish view. Listeners can replay uncertain phrases and correct them before exporting.
 
-## Demo (video link + photos)
+## Demo
 
-- Demo video: _to be added_
-- Photos: _to be added_
+[Watch the 98-second walkthrough](https://jasilmohmd.github.io/tranScripX/) · [Download the MP4](https://raw.githubusercontent.com/jasilmohmd/tranScripX/main/docs/tranScripX-demo.mp4)
+
+Who will send the registration link? Two synthetic voices from ChatGPT Sound plan a robotics workshop in Malayalam and English. Watch the organiser replay the question, correct the Manglish draft and export the notes.
+
+This screen recording uses the local Windows build with bilingual review. The public checkout supports Whisper without the private review modules. Processing and some edits are shortened. A real group discussion still needs testing.
+
+| Recording | Reviewing the draft | Corrected notes |
+| --- | --- | --- |
+| [![Live recording with a Malayalam status and waveform](docs/recording.png)](docs/recording.png) | [![Comparing Malayalam readings against the Manglish draft](docs/review.png)](docs/review.png) | [![Reviewed notes with replay buttons and speaker names](docs/notes.png)](docs/notes.png) |
 
 ## How it works
 

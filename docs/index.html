@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111113">
+<title>tranScripX · Malayalam and English demo</title>
+<meta name="description" content="Watch two speakers plan a robotics workshop in Malayalam and English. See tranScripX record, replay and export their notes on Windows.">
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;color:white;background:radial-gradient(ellipse at 15% 0,#343437,transparent 55%),#101012;min-height:100vh;font:16px/1.5 system-ui,sans-serif}
+main{width:min(94%,1120px,139vh);margin:auto;padding:24px 0 40px}header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:20px}h1{font-size:26px;letter-spacing:-1.35px;line-height:1;margin:0;display:flex;align-items:center;gap:12px}svg{width:40px;background:#ffffff18;border:1px solid #ffffff26;border-radius:13px;padding:5px}a{color:#eee;text-underline-offset:4px}header a,button{border-radius:30px;border:1px solid #ffffff23;background:#ffffff0b;color:#f6f6f8;padding:8px 16px;font:inherit;font-size:14px;text-decoration:none;cursor:pointer}button:hover,header a:hover{background:#fff2}button[aria-current]{background:white;color:#111}
+video{background:#000;border-radius:22px;width:100%;display:block;aspect-ratio:16/9;box-shadow:0 16px 48px #0004;outline:1px solid #ffffff24}nav{margin:20px 0;gap:9px}button span{font-variant-numeric:tabular-nums;margin-right:9px;opacity:.72}p{color:#c2c2c7;margin:8px 0;font-size:15px}footer{border-top:1px solid #ffffff24;margin-top:22px;padding-top:14px;justify-content:space-between;font-size:14px}
+@media(max-width:640px){main{width:94%;padding-top:18px}h1{font-size:22px}video{border-radius:13px}nav{display:grid;grid-template-columns:1fr 1fr}button{padding:9px 7px}p{font-size:14px}}
+</style>
+<main>
+<header><h1><svg viewBox="0 0 32 32" aria-hidden="true"><path stroke="white" stroke-width="3" stroke-linecap="round" d="M4 13v6m6-12v18m6-22v26m6-19v12m6-9v6"/></svg>tranScripX</h1><a href="https://github.com/jasilmohmd/tranScripX">GitHub ↗</a></header>
+<video controls playsinline preload="metadata" poster="poster.png" src="tranScripX-demo.mp4" aria-label="tranScripX demo with English captions"></video>
+<nav aria-label="Chapters">
+<button data-time="0"><span>0:00</span>Setup</button>
+<button data-time="22"><span>0:22</span>Record</button>
+<button data-time="46"><span>0:46</span>Replay</button>
+<button data-time="63"><span>1:03</span>Correct</button>
+<button data-time="86"><span>1:26</span>Export</button>
+</nav>
+<p>Two synthetic voices plan a robotics workshop in Malayalam and English. Listen for the question about the registration link, then watch how a replay helps correct the transcript.</p>
+<p>Recorded on Windows with the local bilingual build. The public source supports Whisper transcription without the private bilingual review modules. Processing and some edits are shortened.</p>
+<footer><span>Make with Makey · Week 1</span><a href="tranScripX-demo.mp4" download>Download MP4 · 4 MB</a></footer>
+</main>
+<script>
+const film=document.querySelector('video'), chapters=[...document.querySelectorAll('button')];
+for(const button of chapters)button.onclick=()=>{film.currentTime=Number(button.dataset.time);film.play()};
+film.ontimeupdate=()=>{const active=chapters.filter(b=>b.dataset.time<=film.currentTime).pop();for(const b of chapters){if(b===active)b.setAttribute('aria-current','time');else b.removeAttribute('aria-current')}};
+</script>
+</html>
